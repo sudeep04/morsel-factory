@@ -81,6 +81,24 @@ export async function getFrequentFoods(userId: string, limit = 24): Promise<Freq
     .limit(limit);
 }
 
+export async function getRangeEntries(
+  userId: string,
+  start: string,
+  end: string,
+): Promise<FoodEntry[]> {
+  return db
+    .select()
+    .from(foodEntries)
+    .where(
+      and(
+        eq(foodEntries.userId, userId),
+        gte(foodEntries.loggedDate, start),
+        lte(foodEntries.loggedDate, end),
+      ),
+    )
+    .orderBy(foodEntries.loggedAt);
+}
+
 export interface DayAggregate extends DayTotals {
   date: string;
   entryCount: number;

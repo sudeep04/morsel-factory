@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getProfile, getRangeAggregates } from "@/lib/db/queries";
+import { getProfile, getRangeAggregates, getRangeEntries } from "@/lib/db/queries";
 import { effectiveTargets } from "@/lib/nutrition";
-import { shortDate, todayIn, weekRange } from "@/lib/dates";
-import { WeekChart, type ChartDay } from "@/components/analytics/WeekChart";
+import { mondayOf, shortDate, timeIn, todayIn, weekRange } from "@/lib/dates";
+import { AnalyticsClient, type ChartDay, type DayEntry } from "@/components/analytics/AnalyticsClient";
 
 export default async function AnalyticsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ w?: string }>;
+  searchParams: Promise<{ w?: string; d?: string }>;
 }) {
   const session = await auth();
   const userId = session!.user!.id!;
@@ -17,15 +17,21 @@ export default async function AnalyticsPage({
   const profile = await getProfile(userId);
   if (!profile) redirect("/settings?onboarding=1");
 
-  const { w } = await searchParams;
+  const { w, d } = await searchParams;
   const offset = Math.min(0, Math.max(-52, Number(w) || 0));
 
   const tz = profile.timezone;
   const today = todayIn(tz);
   const week = weekRange(tz, offset);
+  const trendStart = weekRange(tz, offset - 3).start;
   const targets = effectiveTargets(profile);
 
-  const aggregates = await getRangeAggregates(userId, week.start, week.end);
+  const [aggregates, weekEntries, trendAggregates] = await Promise.all([
+    getRangeAggregates(userId, week.start, week.end),
+    getRangeEntries(userId, week.start, week.end),
+    getRangeAggregates(userId, trendStart, week.end),
+  ]);
+
   const byDate = new Map(aggregates.map((a) => [a.date, a]));
   const days: ChartDay[] = week.days.map((date) => {
     const a = byDate.get(date);
@@ -39,10 +45,49 @@ export default async function AnalyticsPage({
     };
   });
 
-  const logged = days.filter((d) => d.entryCount > 0);
+  const entriesByDate: Record<string, DayEntry[]> = {};
+  for (const e of weekEntries) {
+    (entriesByDate[e.loggedDate] ??= []).push({
+      id: e.id,
+      name: e.name,
+      quantity: e.quantity,
+      calories: e.calories,
+      time: timeIn(tz, new Date(e.loggedAt)),
+    });
+  }
+
+  // Selected day: ?d= if valid, else today when viewing this week, else last logged day
+  const validD = d && week.days.includes(d) && d <= today ? d : null;
+  const lastLogged = [...days].reverse().find((day) => day.entryCount > 0)?.date ?? null;
+  const initialSelected = validD ?? (offset === 0 ? today : lastLogged);
+
+  // 4-week trend: avg kcal on logged days, per week ending at the viewed week
+  const trendWeeks = new Map<string, { total: number; loggedDays: number }>();
+  for (const a of trendAggregates) {
+    const monday = mondayOf(a.date);
+    const t = trendWeeks.get(monday) ?? { total: 0, loggedDays: 0 };
+    t.total += a.calories;
+    t.loggedDays += 1;
+    trendWeeks.set(monday, t);
+  }
+  const trend = Array.from({ length: 4 }, (_, i) => {
+    const monday = weekRange(tz, offset - 3 + i).start;
+    const t = trendWeeks.get(monday);
+    return {
+      label: shortDate(monday),
+      avg: t ? t.total / t.loggedDays : 0,
+      current: i === 3,
+    };
+  });
+
+  // Fuel mix: average grams per logged day this week
+  const logged = days.filter((day) => day.entryCount > 0);
   const avg = (fn: (d: ChartDay) => number) =>
-    logged.length ? Math.round(logged.reduce((s, d) => s + fn(d), 0) / logged.length) : 0;
-  const avgCalories = avg((d) => d.calories);
+    logged.length ? Math.round(logged.reduce((s, day) => s + fn(day), 0) / logged.length) : 0;
+  const fuel = logged.length
+    ? { p: avg((x) => x.proteinG), c: avg((x) => x.carbsG), f: avg((x) => x.fatG) }
+    : null;
+  const avgCalories = avg((x) => x.calories);
   const delta = avgCalories - targets.calories;
 
   const label =
@@ -89,7 +134,18 @@ export default async function AnalyticsPage({
       </div>
 
       <div className="reveal-2">
-        <WeekChart days={days} target={targets.calories} today={today} targets={targets} />
+        <AnalyticsClient
+          key={`${offset}-${initialSelected}`}
+          days={days}
+          entriesByDate={entriesByDate}
+          targets={targets}
+          today={today}
+          offset={offset}
+          currentMonday={mondayOf(today)}
+          initialSelected={initialSelected}
+          trend={trend}
+          fuel={fuel}
+        />
       </div>
 
       <section className="reveal-3 mt-4">
@@ -99,42 +155,25 @@ export default async function AnalyticsPage({
               Nothing logged this week{offset === 0 ? " yet" : ""}.
             </p>
           ) : (
-            <>
-              <div className="flex items-baseline justify-between">
-                <div>
-                  <p className="text-xs text-ink-dim">Daily average · {logged.length} day{logged.length > 1 ? "s" : ""} logged</p>
-                  <p className="font-display tnum mt-1 text-3xl font-medium text-cream">
-                    {avgCalories.toLocaleString()}
-                    <span className="ml-1 text-sm font-normal text-ink-faint">kcal</span>
-                  </p>
-                </div>
-                <span
-                  className={`tnum rounded-full px-3 py-1.5 text-xs font-semibold ${
-                    delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
-                  }`}
-                >
-                  {delta > 0 ? "+" : ""}
-                  {delta.toLocaleString()} vs goal
-                </span>
+            <div className="flex items-baseline justify-between">
+              <div>
+                <p className="text-xs text-ink-dim">
+                  Daily average · {logged.length} day{logged.length > 1 ? "s" : ""} logged
+                </p>
+                <p className="font-display tnum mt-1 text-3xl font-medium text-cream">
+                  {avgCalories.toLocaleString()}
+                  <span className="ml-1 text-sm font-normal text-ink-faint">kcal</span>
+                </p>
               </div>
-              <div className="mt-5 grid grid-cols-3 gap-3 border-t border-line pt-4">
-                {(
-                  [
-                    ["Protein", avg((d) => d.proteinG), targets.proteinG, "var(--color-protein)"],
-                    ["Carbs", avg((d) => d.carbsG), targets.carbsG, "var(--color-carbs)"],
-                    ["Fat", avg((d) => d.fatG), targets.fatG, "var(--color-fat)"],
-                  ] as const
-                ).map(([label2, val, tgt, color]) => (
-                  <div key={label2}>
-                    <p className="text-[10px] tracking-wide text-ink-faint">{label2} avg</p>
-                    <p className="tnum mt-0.5 text-lg font-medium" style={{ color }}>
-                      {val}
-                      <span className="text-xs text-ink-faint">/{tgt}g</span>
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </>
+              <span
+                className={`tnum rounded-full px-3 py-1.5 text-xs font-semibold ${
+                  delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
+                }`}
+              >
+                {delta > 0 ? "+" : ""}
+                {delta.toLocaleString()} vs goal
+              </span>
+            </div>
           )}
         </div>
       </section>

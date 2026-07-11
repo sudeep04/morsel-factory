@@ -27,6 +27,20 @@ export function addDays(dateStr: string, days: number): string {
   return fmt(d);
 }
 
+/** Monday of the week containing the given date string. */
+export function mondayOf(dateStr: string): string {
+  const d = toUtcDate(dateStr);
+  const sinceMonday = (d.getUTCDay() + 6) % 7;
+  return addDays(dateStr, -sinceMonday);
+}
+
+/** Whole weeks between two Mondays (a - b). */
+export function weeksBetween(mondayA: string, mondayB: string): number {
+  return Math.round(
+    (toUtcDate(mondayA).getTime() - toUtcDate(mondayB).getTime()) / (7 * 86400000),
+  );
+}
+
 export interface WeekRange {
   start: string; // Monday
   end: string; // Sunday
