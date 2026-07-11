@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { AnalyzedItem } from "@/lib/schemas";
 import type { MealSlotName } from "@/lib/slots";
 import { ConfirmSheet } from "@/components/add/ConfirmSheet";
+import { AnalyzingLabel, RingSpinner } from "@/components/ui/Analyzing";
 
 const EXAMPLES = ["chicken 200gm", "2 rotis with dal", "masala dosa", "paneer bhurji 150g + 1 chapati"];
 
@@ -42,13 +43,17 @@ export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | 
           analyze();
         }}
       >
-        <div className="card flex items-center gap-2 p-2 pl-5">
-          <input
+        <div className="card flex items-end gap-2 p-2 pl-5">
+          <textarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              e.target.style.height = "auto";
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+            }}
             placeholder="What did you eat?"
-            enterKeyHint="go"
-            className="w-full bg-transparent py-3 outline-none placeholder:text-ink-faint"
+            rows={1}
+            className="max-h-40 w-full resize-none bg-transparent py-3 outline-none placeholder:text-ink-faint"
           />
           <button
             type="submit"
@@ -57,7 +62,7 @@ export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | 
             className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-cream text-bg disabled:opacity-40"
           >
             {loading ? (
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-bg/30 border-t-bg" />
+              <RingSpinner size={18} />
             ) : (
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path
@@ -74,9 +79,16 @@ export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | 
       </form>
 
       {loading && (
-        <p className="mt-4 animate-pulse px-1 text-sm text-ink-dim">
-          Weighing the plate, counting the macros…
-        </p>
+        <div className="card mt-4 flex items-center justify-center px-4 py-5">
+          <AnalyzingLabel
+            messages={[
+              "Weighing the plate…",
+              "Looking up every item…",
+              "Counting the macros…",
+              "Almost there…",
+            ]}
+          />
+        </div>
       )}
       {error && !loading && (
         <p className="mt-4 rounded-2xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
@@ -86,7 +98,9 @@ export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | 
 
       {!loading && !error && (
         <div className="mt-5 px-1">
-          <p className="mb-2.5 text-xs text-ink-faint">Try something like</p>
+          <p className="mb-2.5 text-xs text-ink-faint">
+            List a whole meal at once — one item per line, or joined with “+”.
+          </p>
           <div className="flex flex-wrap gap-2">
             {EXAMPLES.map((ex) => (
               <button

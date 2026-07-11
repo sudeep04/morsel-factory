@@ -1,27 +1,103 @@
 @import "tailwindcss";
 
+/*
+ * Two themes, one token set. Utilities reference the --t-* runtime variables
+ * (via @theme inline), which flip with the device appearance setting.
+ * Dark = "Midnight Kitchen" (espresso/cream/apricot).
+ * Light = "Morning Kitchen" (warm off-white/ink/lime) — CaloriCam-inspired.
+ */
+
+:root {
+  /* Light (default) */
+  --t-bg: #f3f2ec;
+  --t-surface: #ffffff;
+  --t-raised: #f1efe7;
+  --t-overlay: #e9e6dc;
+  --t-line: #e5e2d6;
+  --t-ink: #1b1712;
+  --t-ink-dim: #6d675c;
+  --t-ink-faint: #9b9486;
+  --t-cream: #221d16; /* semantic: high-contrast fill/text */
+  --t-accent: #7fa62b; /* lime, readable on white */
+  --t-accent-soft: #a9d63c;
+  --t-protein: #e05d4d; /* fresh coral */
+  --t-carbs: #db9a26; /* marigold */
+  --t-fat: #5f9c8a; /* teal-sage, distinct from the lime accent */
+  --t-danger: #d64533;
+  --t-water: #3f97c4;
+  --t-glow: rgba(169, 214, 60, 0.14);
+  --t-grain-opacity: 0.02;
+}
+
+/* Dark palette applies when the system prefers dark (unless overridden to
+   light in Settings) or when explicitly chosen. Keep both blocks in sync. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --t-bg: #0f0c08;
+    --t-surface: #191510;
+    --t-raised: #241e15;
+    --t-overlay: #2e2619;
+    --t-line: #2a2317;
+    --t-ink: #f4ecdd;
+    --t-ink-dim: #a89b84;
+    --t-ink-faint: #6e6250;
+    --t-cream: #f4ecdd;
+    --t-accent: #ffb27d; /* apricot */
+    --t-accent-soft: #ffb27d;
+    --t-protein: #ff8e7a;
+    --t-carbs: #f3ba4e;
+    --t-fat: #adc98a;
+    --t-danger: #ff6b5e;
+    --t-water: #7cb8d9;
+    --t-glow: rgba(255, 178, 125, 0.09);
+    --t-grain-opacity: 0.035;
+  }
+}
+
+:root[data-theme="dark"] {
+  --t-bg: #0f0c08;
+  --t-surface: #191510;
+  --t-raised: #241e15;
+  --t-overlay: #2e2619;
+  --t-line: #2a2317;
+  --t-ink: #f4ecdd;
+  --t-ink-dim: #a89b84;
+  --t-ink-faint: #6e6250;
+  --t-cream: #f4ecdd;
+  --t-accent: #ffb27d;
+  --t-accent-soft: #ffb27d;
+  --t-protein: #ff8e7a;
+  --t-carbs: #f3ba4e;
+  --t-fat: #adc98a;
+  --t-danger: #ff6b5e;
+  --t-water: #7cb8d9;
+  --t-glow: rgba(255, 178, 125, 0.09);
+  --t-grain-opacity: 0.035;
+}
+
 @theme inline {
   --font-sans: var(--font-instrument);
   --font-display: var(--font-fraunces);
+
+  --color-bg: var(--t-bg);
+  --color-surface: var(--t-surface);
+  --color-raised: var(--t-raised);
+  --color-overlay: var(--t-overlay);
+  --color-line: var(--t-line);
+  --color-ink: var(--t-ink);
+  --color-ink-dim: var(--t-ink-dim);
+  --color-ink-faint: var(--t-ink-faint);
+  --color-cream: var(--t-cream);
+  --color-apricot: var(--t-accent);
+  --color-accent-soft: var(--t-accent-soft);
+  --color-protein: var(--t-protein);
+  --color-carbs: var(--t-carbs);
+  --color-fat: var(--t-fat);
+  --color-danger: var(--t-danger);
+  --color-water: var(--t-water);
 }
 
 @theme {
-  /* Midnight Kitchen — warm espresso darks, cream ink, food-derived accents */
-  --color-bg: #0f0c08;
-  --color-surface: #191510;
-  --color-raised: #241e15;
-  --color-overlay: #2e2619;
-  --color-line: #2a2317;
-  --color-ink: #f4ecdd;
-  --color-ink-dim: #a89b84;
-  --color-ink-faint: #6e6250;
-  --color-cream: #f4ecdd;
-  --color-apricot: #ffb27d;
-  --color-protein: #ff8e7a;
-  --color-carbs: #f3ba4e;
-  --color-fat: #adc98a;
-  --color-danger: #ff6b5e;
-
   --radius-card: 1.25rem;
 
   --animate-rise: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -66,18 +142,13 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Warm ambient glow at the top of every screen */
+  /* Ambient glow at the top of every screen */
   body::before {
     content: "";
     position: fixed;
     inset: -20% -30% auto -30%;
     height: 55vh;
-    background: radial-gradient(
-      ellipse at 50% 0%,
-      rgba(255, 178, 125, 0.09),
-      rgba(255, 142, 122, 0.04) 45%,
-      transparent 70%
-    );
+    background: radial-gradient(ellipse at 50% 0%, var(--t-glow), transparent 70%);
     pointer-events: none;
     z-index: 0;
   }
@@ -88,7 +159,7 @@
     position: fixed;
     inset: 0;
     background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    opacity: 0.035;
+    opacity: var(--t-grain-opacity);
     pointer-events: none;
     z-index: 100;
   }
@@ -143,5 +214,32 @@
   .press:active {
     transform: scale(0.97);
     opacity: 0.85;
+  }
+
+  /* Gemini "scanning the plate" sweep */
+  .scan-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      var(--color-apricot) 30%,
+      var(--color-apricot) 70%,
+      transparent
+    );
+    box-shadow: 0 0 18px 4px color-mix(in srgb, var(--color-apricot) 55%, transparent);
+    animation: scan 1.7s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  }
+
+  @keyframes scan {
+    from {
+      top: 6%;
+    }
+    to {
+      top: 92%;
+    }
   }
 }

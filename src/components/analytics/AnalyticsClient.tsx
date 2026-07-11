@@ -28,6 +28,12 @@ interface Targets {
   fatG: number;
 }
 
+interface Fuel {
+  p: number;
+  c: number;
+  f: number;
+}
+
 interface Props {
   days: ChartDay[];
   entriesByDate: Record<string, DayEntry[]>;
@@ -37,7 +43,8 @@ interface Props {
   currentMonday: string;
   initialSelected: string | null;
   trend: { label: string; avg: number; current: boolean }[];
-  fuel: { p: number; c: number; f: number } | null;
+  fuel: Fuel | null;
+  fuelTargets: Fuel;
 }
 
 const MACROS = [
@@ -45,6 +52,64 @@ const MACROS = [
   { key: "c", label: "Carbs", color: "var(--color-carbs)", kcalPerG: 4 },
   { key: "f", label: "Fat", color: "var(--color-fat)", kcalPerG: 9 },
 ] as const;
+
+/** Soft pastel tint of a chart color that stays clean in both themes. */
+const soft = (color: string, pct = 42) =>
+  `color-mix(in srgb, ${color} ${pct}%, var(--color-surface))`;
+
+function CardHeader({
+  icon,
+  title,
+  right,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  right?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-3 flex items-center justify-between">
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-raised text-apricot">
+          {icon}
+        </span>
+        <p className="text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
+          {title}
+        </p>
+      </div>
+      {right}
+    </div>
+  );
+}
+
+const icons = {
+  flame: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M12 3c1 3-1.8 4.6-1.8 7A4.6 4.6 0 0 0 12 13.6c3.4-1.8 1.4-5 1.4-5 2.6 1.5 4.6 4.3 4.6 7.2A6 6 0 0 1 6 15.8C6 10 10.8 8.4 12 3Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  bars: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M5 19v-5M12 19V6M19 19v-9" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  ),
+  pie: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M12 3a9 9 0 1 0 9 9h-9V3Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <path d="M15 3.5A9 9 0 0 1 20.5 9H15V3.5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  ),
+  trend: (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="m4 15 5-5 4 3.5L20 7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M15 7h5v5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+} as const;
 
 export function AnalyticsClient({
   days,
@@ -56,6 +121,7 @@ export function AnalyticsClient({
   initialSelected,
   trend,
   fuel,
+  fuelTargets,
 }: Props) {
   const [selected, setSelected] = useState<string | null>(initialSelected);
   const router = useRouter();
@@ -88,10 +154,8 @@ export function AnalyticsClient({
         />
       )}
       <MacroRhythm days={days} today={today} selected={selected} onSelect={goTo} />
-      <div className="grid grid-cols-2 gap-4">
-        <FuelDonut fuel={fuel} />
-        <TrendChart trend={trend} target={targets.calories} />
-      </div>
+      <NutritionBalance actual={fuel} goal={fuelTargets} />
+      <TrendChart trend={trend} target={targets.calories} />
     </div>
   );
 }
@@ -124,9 +188,7 @@ function CalorieBars({
 
   return (
     <div className="card p-4">
-      <p className="mb-1 px-1 text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
-        Calories
-      </p>
+      <CardHeader icon={icons.flame} title="Calories" />
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
         <line
           x1={4}
@@ -182,8 +244,8 @@ function CalorieBars({
                         ? "var(--color-danger)"
                         : "var(--color-apricot)"
                       : over
-                        ? "color-mix(in srgb, var(--color-danger) 45%, transparent)"
-                        : "color-mix(in srgb, var(--color-cream) 30%, transparent)"
+                        ? soft("var(--color-danger)", 45)
+                        : soft("var(--color-cream)", 22)
                   }
                   style={{ transition: "fill .2s ease" }}
                 />
@@ -394,19 +456,20 @@ function MacroRhythm({
 
   return (
     <div className="card p-4">
-      <div className="mb-1 flex items-center justify-between px-1">
-        <p className="text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
-          Macro rhythm
-        </p>
-        <div className="flex items-center gap-2.5">
-          {MACROS.map((m) => (
-            <span key={m.key} className="flex items-center gap-1 text-[9px] text-ink-faint">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.color }} />
-              {m.label}
-            </span>
-          ))}
-        </div>
-      </div>
+      <CardHeader
+        icon={icons.bars}
+        title="Macro rhythm"
+        right={
+          <div className="flex items-center gap-2.5">
+            {MACROS.map((m) => (
+              <span key={m.key} className="flex items-center gap-1 text-[9px] text-ink-faint">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.color }} />
+                {m.label}
+              </span>
+            ))}
+          </div>
+        }
+      />
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
         {days.map((d, i) => {
           const x = gap + i * (barW + gap);
@@ -414,7 +477,6 @@ function MacroRhythm({
           const total = f.p + f.c + f.f;
           const isSel = selected === d.date;
           const future = d.date > today;
-          const opacity = isSel ? 1 : 0.55;
           let yCursor = padTop + chartH;
           const segs = (
             [
@@ -450,9 +512,8 @@ function MacroRhythm({
                       width={barW}
                       height={Math.max(s.h - 1.5, 1)}
                       rx={3}
-                      fill={s.color}
-                      opacity={opacity}
-                      style={{ transition: "opacity .2s ease" }}
+                      fill={isSel ? s.color : soft(s.color, 48)}
+                      style={{ transition: "fill .2s ease" }}
                     />
                   ),
               )}
@@ -474,75 +535,119 @@ function MacroRhythm({
   );
 }
 
-/* ---------- fuel mix donut (avg calorie share per macro) ---------- */
+/* ---------- nutrition balance: goal vs actual calorie-share pies ---------- */
 
-function FuelDonut({ fuel }: { fuel: { p: number; c: number; f: number } | null }) {
-  const size = 128;
-  const r = 46;
+function fuelFractions(fuel: Fuel): [number, number, number] {
+  const kcal = { p: fuel.p * 4, c: fuel.c * 4, f: fuel.f * 9 };
+  const total = kcal.p + kcal.c + kcal.f || 1;
+  return [kcal.p / total, kcal.c / total, kcal.f / total];
+}
+
+function Pie({
+  fracs,
+  size = 96,
+  vivid = true,
+}: {
+  fracs: [number, number, number];
+  size?: number;
+  vivid?: boolean;
+}) {
+  const r = size * 0.36;
   const C = 2 * Math.PI * r;
-
-  let content;
-  if (!fuel) {
-    content = <p className="py-8 text-center text-xs text-ink-faint">No data yet</p>;
-  } else {
-    const kcal = { p: fuel.p * 4, c: fuel.c * 4, f: fuel.f * 9 };
-    const total = kcal.p + kcal.c + kcal.f || 1;
-    const fracs = [kcal.p / total, kcal.c / total, kcal.f / total];
-    const biggest = fracs.indexOf(Math.max(...fracs));
-    let cum = 0;
-    content = (
-      <div className="flex flex-col items-center">
-        <div className="relative" style={{ width: size, height: size }}>
-          <svg width={size} height={size} className="-rotate-90">
-            {MACROS.map((m, i) => {
-              const start = cum;
-              cum += fracs[i];
-              return (
-                <circle
-                  key={m.key}
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={r}
-                  fill="none"
-                  stroke={m.color}
-                  strokeWidth="13"
-                  strokeDasharray={`${Math.max(C * fracs[i] - 3, 0)} ${C}`}
-                  strokeDashoffset={-C * start}
-                  strokeLinecap="round"
-                />
-              );
-            })}
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="tnum font-display text-xl font-medium" style={{ color: MACROS[biggest].color }}>
-              {Math.round(fracs[biggest] * 100)}%
-            </span>
-            <span className="text-[9px] text-ink-faint">{MACROS[biggest].label.toLowerCase()}</span>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-col gap-1 self-stretch">
-          {MACROS.map((m, i) => (
-            <div key={m.key} className="flex items-center justify-between text-[10px]">
-              <span className="flex items-center gap-1.5 text-ink-dim">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.color }} />
-                {m.label}
-              </span>
-              <span className="tnum text-ink-faint">
-                {Math.round(fracs[i] * 100)}% · {Math.round(fuel[m.key])}g
-              </span>
-            </div>
-          ))}
-        </div>
+  const biggest = fracs.indexOf(Math.max(...fracs));
+  let cum = 0;
+  return (
+    <div className="relative" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90">
+        {MACROS.map((m, i) => {
+          const start = cum;
+          cum += fracs[i];
+          return (
+            <circle
+              key={m.key}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={vivid ? m.color : soft(m.color, 52)}
+              strokeWidth={size * 0.11}
+              strokeDasharray={`${Math.max(C * fracs[i] - 2.5, 0)} ${C}`}
+              strokeDashoffset={-C * start}
+              strokeLinecap="round"
+            />
+          );
+        })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span
+          className="tnum font-display text-lg leading-none font-medium"
+          style={{ color: MACROS[biggest].color }}
+        >
+          {Math.round(fracs[biggest] * 100)}%
+        </span>
+        <span className="mt-0.5 text-[8px] text-ink-faint">
+          {MACROS[biggest].label.toLowerCase()}
+        </span>
       </div>
-    );
-  }
+    </div>
+  );
+}
+
+function NutritionBalance({ actual, goal }: { actual: Fuel | null; goal: Fuel }) {
+  const goalFracs = fuelFractions(goal);
+  const actualFracs = actual ? fuelFractions(actual) : null;
+  const maxDrift = actualFracs
+    ? Math.max(...goalFracs.map((g, i) => Math.abs(g - actualFracs[i]))) * 100
+    : 0;
+  const onPlan = maxDrift <= 8;
 
   return (
-    <div className="card p-4">
-      <p className="mb-3 px-1 text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
-        Fuel mix
-      </p>
-      {content}
+    <div className="card p-5">
+      <CardHeader
+        icon={icons.pie}
+        title="Nutrition balance"
+        right={
+          actualFracs && (
+            <span
+              className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                onPlan ? "bg-fat/15 text-fat" : "bg-carbs/15 text-carbs"
+              }`}
+            >
+              {onPlan ? "on plan" : "drifting off plan"}
+            </span>
+          )
+        }
+      />
+
+      {!actualFracs ? (
+        <p className="py-6 text-center text-xs text-ink-faint">No data yet this week</p>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col items-center gap-1.5">
+            <Pie fracs={goalFracs} vivid={false} />
+            <span className="text-[10px] text-ink-faint">Goal</span>
+          </div>
+          <div className="h-24 w-px bg-line" />
+          <div className="flex flex-col items-center gap-1.5">
+            <Pie fracs={actualFracs} />
+            <span className="text-[10px] text-ink-faint">Actual</span>
+          </div>
+          <div className="flex flex-1 flex-col gap-2 pl-1">
+            {MACROS.map((m, i) => (
+              <div key={m.key} className="text-[10px]">
+                <span className="flex items-center gap-1.5 text-ink-dim">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.color }} />
+                  {m.label}
+                </span>
+                <span className="tnum block pl-3 text-ink-faint">
+                  {Math.round(goalFracs[i] * 100)}% →{" "}
+                  <span style={{ color: m.color }}>{Math.round(actualFracs[i] * 100)}%</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -556,21 +661,19 @@ function TrendChart({
   trend: { label: string; avg: number; current: boolean }[];
   target: number;
 }) {
-  const W = 150;
-  const H = 150;
+  const W = 336;
+  const H = 130;
   const padTop = 18;
   const padBottom = 22;
   const chartH = H - padTop - padBottom;
   const maxVal = Math.max(target, ...trend.map((t) => t.avg)) * 1.15 || 1;
-  const barW = 22;
+  const barW = 44;
   const gap = (W - trend.length * barW) / (trend.length + 1);
   const targetY = padTop + chartH * (1 - target / maxVal);
 
   return (
     <div className="card flex flex-col p-4">
-      <p className="mb-3 px-1 text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
-        4-week avg
-      </p>
+      <CardHeader icon={icons.trend} title="4-week avg" />
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full flex-1">
         <line
           x1={2}
@@ -579,8 +682,12 @@ function TrendChart({
           y2={targetY}
           stroke="var(--color-ink-faint)"
           strokeWidth="1"
+          strokeOpacity="0.55"
           strokeDasharray="3 4"
         />
+        <text x={W - 4} y={targetY - 5} textAnchor="end" fontSize="8.5" fill="var(--color-ink-faint)">
+          goal {target.toLocaleString()}
+        </text>
         {trend.map((t, i) => {
           const x = gap + i * (barW + gap);
           const h = t.avg > 0 ? Math.max((t.avg / maxVal) * chartH, 3) : 0;
@@ -597,11 +704,7 @@ function TrendChart({
                   width={barW}
                   height={h}
                   rx={6}
-                  fill={
-                    t.current
-                      ? "var(--color-apricot)"
-                      : "color-mix(in srgb, var(--color-cream) 30%, transparent)"
-                  }
+                  fill={t.current ? "var(--color-apricot)" : soft("var(--color-apricot)", 30)}
                 />
               )}
               {t.avg > 0 && (

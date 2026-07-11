@@ -157,6 +157,7 @@ export default async function AnalyticsPage({
           initialSelected={initialSelected}
           trend={trend}
           fuel={fuel}
+          fuelTargets={{ p: targets.proteinG, c: targets.carbsG, f: targets.fatG }}
         />
       </div>
 

@@ -5,6 +5,7 @@ import { compressImage } from "@/lib/compress";
 import type { AnalyzedItem } from "@/lib/schemas";
 import type { MealSlotName } from "@/lib/slots";
 import { ConfirmSheet } from "@/components/add/ConfirmSheet";
+import { AnalyzingLabel } from "@/components/ui/Analyzing";
 
 export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | null }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -83,8 +84,16 @@ export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName |
         </button>
       ) : (
         <div className="card overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={preview} alt="Your meal" className="max-h-80 w-full object-cover" />
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={preview} alt="Your meal" className="max-h-80 w-full object-cover" />
+            {loading && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/45 backdrop-blur-[2px]">
+                <span className="scan-line" />
+                <AnalyzingLabel light />
+              </div>
+            )}
+          </div>
           <div className="flex flex-col gap-3 p-4">
             <input
               value={hint}
@@ -99,16 +108,17 @@ export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName |
                   setPayload(null);
                   setHint("");
                 }}
-                className="press rounded-full border border-line px-5 py-3.5 text-sm font-medium text-ink-dim"
+                disabled={loading}
+                className="press rounded-full border border-line px-5 py-3.5 text-sm font-medium text-ink-dim disabled:opacity-40"
               >
                 Retake
               </button>
               <button
                 onClick={analyze}
                 disabled={loading}
-                className="press flex-1 rounded-full bg-cream py-3.5 font-semibold text-bg disabled:opacity-50"
+                className="press flex-1 rounded-full bg-cream py-3.5 font-semibold text-bg disabled:opacity-60"
               >
-                {loading ? "Reading the plate…" : "Analyze photo"}
+                {loading ? "Analyzing…" : "Analyze photo"}
               </button>
             </div>
           </div>

@@ -167,15 +167,18 @@ export function ConfirmSheet({
         ))}
       </div>
 
-      <button
-        onClick={saveAll}
-        disabled={pending || rows.length === 0 || rows.some((r) => !r.name.trim())}
-        className="press mt-6 w-full rounded-full bg-cream py-4 font-semibold text-bg disabled:opacity-50"
-      >
-        {pending
-          ? "Logging…"
-          : `Log ${rows.length > 1 ? `${rows.length} items` : "it"} · ${Math.round(totalKcal)} kcal`}
-      </button>
+      {/* Sticky action: stays reachable even when the item list scrolls */}
+      <div className="sticky bottom-0 -mx-6 mt-6 bg-gradient-to-t from-surface via-surface to-transparent px-6 pt-4 pb-1">
+        <button
+          onClick={saveAll}
+          disabled={pending || rows.length === 0 || rows.some((r) => !r.name.trim())}
+          className="press w-full rounded-full bg-cream py-4 font-semibold text-bg shadow-lg shadow-black/20 disabled:opacity-50"
+        >
+          {pending
+            ? "Logging…"
+            : `Log ${rows.length > 1 ? `${rows.length} items` : "it"} · ${Math.round(totalKcal)} kcal`}
+        </button>
+      </div>
     </Sheet>
   );
 }

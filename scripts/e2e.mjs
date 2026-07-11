@@ -99,7 +99,7 @@ await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });
 await page.waitForTimeout(900);
 check("calories chart", await page.getByText("Calories", { exact: false }).first().isVisible());
 check("macro rhythm chart", await page.getByText("Macro rhythm").isVisible());
-check("fuel mix donut", await page.getByText("Fuel mix").isVisible());
+check("nutrition balance pies", await page.getByText("Nutrition balance").isVisible());
 check("4-week trend", await page.getByText("4-week avg").isVisible());
 check("week in review", await page.getByText("Week in review").isVisible());
 check("protein hit stat", await page.getByText("Protein hit").isVisible());

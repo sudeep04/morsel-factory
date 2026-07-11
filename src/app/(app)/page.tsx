@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import {
@@ -6,11 +7,12 @@ import {
   getProfile,
   getStreak,
   getWaterGlasses,
+  getWeightHistory,
 } from "@/lib/db/queries";
 import { effectiveTargets } from "@/lib/nutrition";
 import { friendlyToday, todayIn } from "@/lib/dates";
 import { inferMealSlot } from "@/lib/slots";
-import { CalorieRing } from "@/components/home/CalorieRing";
+import { IntakeHero } from "@/components/home/CalorieRing";
 import { MacroBars } from "@/components/home/MacroBars";
 import { EntryList } from "@/components/home/EntryList";
 import { WaterTracker } from "@/components/home/WaterTracker";
@@ -24,11 +26,12 @@ export default async function HomePage() {
 
   const tz = profile.timezone;
   const today = todayIn(tz);
-  const [totals, entries, streak, water] = await Promise.all([
+  const [totals, entries, streak, water, weights] = await Promise.all([
     getDayTotals(userId, today),
     getDayEntries(userId, today),
     getStreak(userId, today),
     getWaterGlasses(userId, today),
+    getWeightHistory(userId, 2),
   ]);
   const targets = effectiveTargets(profile);
 
@@ -36,6 +39,13 @@ export default async function HomePage() {
     (e) => (e.mealSlot ?? inferMealSlot(new Date(e.loggedAt), tz)) === "dinner",
   );
   const dayClosedWell = dinnerLogged && totals.calories <= targets.calories;
+
+  const latestWeight = weights.at(-1)?.weightKg ?? profile.weightKg;
+  const prevWeight = weights.length >= 2 ? weights[0].weightKg : null;
+  const weightDelta =
+    latestWeight != null && prevWeight != null
+      ? Math.round((latestWeight - prevWeight) * 10) / 10
+      : null;
 
   return (
     <main className="px-5 pt-safe">
@@ -61,25 +71,25 @@ export default async function HomePage() {
             <path
               d="M 39.9 17.9 A 15.4 15.4 0 1 1 33.5 14.2"
               fill="none"
-              stroke="#f4ecdd"
+              stroke="var(--color-cream)"
               strokeWidth="4.6"
               strokeLinecap="round"
             />
-            <circle cx="40.1" cy="18.5" r="3.1" fill="#ffb27d" />
+            <circle cx="40.1" cy="18.5" r="3.1" fill="var(--color-apricot)" />
           </svg>
         )}
       </header>
 
-      <section className="reveal-1 py-2">
-        <CalorieRing consumed={totals.calories} target={targets.calories} />
+      <section className="reveal-1">
+        <IntakeHero consumed={totals.calories} target={targets.calories} />
         {dayClosedWell && (
-          <p className="mt-4 text-center text-xs font-medium tracking-wide text-fat">
+          <p className="mt-3 text-center text-xs font-medium tracking-wide text-fat">
             ✦ Kitchen closed — right on budget
           </p>
         )}
       </section>
 
-      <section className="reveal-2 mt-6">
+      <section className="reveal-2 mt-4">
         <MacroBars
           values={{
             protein: { consumed: totals.proteinG, target: targets.proteinG },
@@ -89,8 +99,42 @@ export default async function HomePage() {
         />
       </section>
 
-      <section className="reveal-3 mt-4">
-        <WaterTracker glasses={water} />
+      <section className="reveal-3 mt-4 grid grid-cols-1 gap-4">
+        {profile.showWater && <WaterTracker glasses={water} />}
+        {profile.showWeight && latestWeight != null && (
+          <Link href="/analytics" className="card press flex items-center justify-between px-5 py-4">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-raised">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" className="text-apricot" aria-hidden>
+                  <rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M8.5 9.5A4.5 4.5 0 0 1 15.5 9.5l-1.8 2A2.5 2.5 0 0 0 10.3 11.5l-1.8-2Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+                </svg>
+              </span>
+              <div>
+                <p className="text-xs tracking-wide text-ink-dim">Weight</p>
+                <p className="tnum font-display text-xl font-medium">
+                  {Math.round(latestWeight * 10) / 10}
+                  <span className="ml-1 text-xs font-normal text-ink-faint">kg</span>
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              {weightDelta != null && weightDelta !== 0 && (
+                <span
+                  className={`tnum rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                    weightDelta > 0 ? "bg-carbs/15 text-carbs" : "bg-fat/15 text-fat"
+                  }`}
+                >
+                  {weightDelta > 0 ? "+" : ""}
+                  {weightDelta} kg
+                </span>
+              )}
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="text-ink-faint" aria-hidden>
+                <path d="m9.5 6 5.5 6-5.5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </div>
+          </Link>
+        )}
       </section>
 
       <section className="reveal-4 mt-8">

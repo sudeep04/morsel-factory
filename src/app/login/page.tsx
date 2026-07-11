@@ -20,11 +20,11 @@ export default async function LoginPage({
             <path
               d="M 39.9 17.9 A 15.4 15.4 0 1 1 33.5 14.2"
               fill="none"
-              stroke="#f4ecdd"
+              stroke="var(--color-cream)"
               strokeWidth="4.6"
               strokeLinecap="round"
             />
-            <circle cx="40.1" cy="18.5" r="3.1" fill="#ffb27d" />
+            <circle cx="40.1" cy="18.5" r="3.1" fill="var(--color-apricot)" />
           </svg>
         </div>
         <h1 className="font-display reveal-1 mt-6 text-6xl font-medium tracking-tight">

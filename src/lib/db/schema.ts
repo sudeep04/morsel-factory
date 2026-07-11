@@ -1,4 +1,5 @@
 import {
+  boolean,
   date,
   index,
   integer,
@@ -92,6 +93,9 @@ export const profiles = pgTable("profiles", {
   proteinTargetG: integer("protein_target_g"),
   carbsTargetG: integer("carbs_target_g"),
   fatTargetG: integer("fat_target_g"),
+  // Home widget visibility
+  showWater: boolean("show_water").notNull().default(true),
+  showWeight: boolean("show_weight").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
 

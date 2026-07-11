@@ -3,20 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { foodEntries, type EntrySource, type MealSlot } from "@/lib/db/schema";
 import { getProfile } from "@/lib/db/queries";
 import { todayIn } from "@/lib/dates";
 import { inferMealSlot, isMealSlot } from "@/lib/slots";
+import { requireUserId } from "@/lib/actions/user";
 import { SaveItemSchema, type SaveItem } from "@/lib/schemas";
-
-async function requireUserId(): Promise<string> {
-  const session = await auth();
-  const id = session?.user?.id;
-  if (!id) throw new Error("Not authenticated");
-  return id;
-}
 
 async function userTimezone(userId: string): Promise<string> {
   const profile = await getProfile(userId);

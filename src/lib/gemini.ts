@@ -21,7 +21,7 @@ Estimate calories and macros for the food described. Rules:
 - Quantities may use metric shorthand ("200gm", "half kg") or household units ("1 bowl", "2 rotis").
 - The user often eats Indian cuisine; use typical Indian preparations and portion sizes when ambiguous.
 - Assume cooked weight unless stated otherwise.
-- Split multi-food descriptions into separate items.
+- Split multi-food descriptions into separate items (they may be joined with "and"/"+" or listed one per line).
 - Use realistic mid-range estimates; mark confidence "low" when guessing portion size.
 - Respond ONLY with JSON matching the provided schema.`;
 

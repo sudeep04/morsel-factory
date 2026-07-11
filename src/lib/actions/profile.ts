@@ -1,16 +1,32 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { profiles } from "@/lib/db/schema";
+import { requireUserId } from "@/lib/actions/user";
 import { ProfileInputSchema, type ProfileInput } from "@/lib/schemas";
 
-export async function upsertProfile(input: ProfileInput): Promise<void> {
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) throw new Error("Not authenticated");
+export async function setWidgetPrefs(prefs: {
+  showWater?: boolean;
+  showWeight?: boolean;
+}): Promise<void> {
+  const userId = await requireUserId();
 
+  const set: Record<string, boolean | Date> = { updatedAt: new Date() };
+  if (typeof prefs.showWater === "boolean") set.showWater = prefs.showWater;
+  if (typeof prefs.showWeight === "boolean") set.showWeight = prefs.showWeight;
+
+  await db
+    .insert(profiles)
+    .values({ userId, ...set })
+    .onConflictDoUpdate({ target: profiles.userId, set });
+
+  revalidatePath("/");
+  revalidatePath("/settings");
+}
+
+export async function upsertProfile(input: ProfileInput): Promise<void> {
+  const userId = await requireUserId();
   const p = ProfileInputSchema.parse(input);
   await db
     .insert(profiles)

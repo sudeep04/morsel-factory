@@ -3,18 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { profiles, waterLog, weightEntries } from "@/lib/db/schema";
 import { getProfile } from "@/lib/db/queries";
 import { todayIn } from "@/lib/dates";
-
-async function requireUserId(): Promise<string> {
-  const session = await auth();
-  const id = session?.user?.id;
-  if (!id) throw new Error("Not authenticated");
-  return id;
-}
+import { requireUserId } from "@/lib/actions/user";
 
 export async function setWaterGlasses(count: number): Promise<void> {
   const userId = await requireUserId();

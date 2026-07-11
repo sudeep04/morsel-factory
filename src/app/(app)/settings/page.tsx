@@ -1,6 +1,8 @@
 import { auth, signOut } from "@/auth";
 import { getProfile } from "@/lib/db/queries";
 import { ProfileForm } from "@/components/settings/ProfileForm";
+import { ThemeToggle } from "@/components/settings/ThemeToggle";
+import { WidgetPrefs } from "@/components/settings/WidgetPrefs";
 
 export default async function SettingsPage({
   searchParams,
@@ -36,7 +38,19 @@ export default async function SettingsPage({
 
       {!onboarding && (
         <section className="reveal-2 mt-8">
-          <div className="card flex items-center justify-between p-5">
+          <h2 className="mb-3 px-1 text-[11px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
+            App
+          </h2>
+          <div className="flex flex-col gap-4">
+            <ThemeToggle />
+            <WidgetPrefs
+              initial={{
+                showWater: profile?.showWater ?? true,
+                showWeight: profile?.showWeight ?? true,
+              }}
+            />
+          </div>
+          <div className="card mt-8 flex items-center justify-between p-5">
             <div className="min-w-0">
               <p className="truncate font-medium">{user.name ?? "Signed in"}</p>
               <p className="truncate text-sm text-ink-faint">{user.email}</p>

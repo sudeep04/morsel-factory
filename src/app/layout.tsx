@@ -35,7 +35,10 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#0f0c08",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0f0c08" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f2ec" },
+  ],
 };
 
 export default function RootLayout({
@@ -49,6 +52,12 @@ export default function RootLayout({
       className={`${fraunces.variable} ${instrument.variable} h-full antialiased`}
     >
       <body className="min-h-full">
+        {/* Apply a manual theme override before first paint (no flash) */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{var t=localStorage.getItem("morsel-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`,
+          }}
+        />
         {children}
         <RegisterSW />
       </body>

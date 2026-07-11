@@ -13,8 +13,8 @@ export async function POST(req: Request) {
   if (!text) {
     return NextResponse.json({ error: "Missing 'text'" }, { status: 400 });
   }
-  if (text.length > 300) {
-    return NextResponse.json({ error: "Description too long (max 300 chars)" }, { status: 400 });
+  if (text.length > 600) {
+    return NextResponse.json({ error: "Description too long (max 600 chars)" }, { status: 400 });
   }
 
   try {
