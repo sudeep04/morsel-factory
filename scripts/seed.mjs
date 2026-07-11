@@ -53,18 +53,32 @@ for (let d = 1; d <= 11; d++) days.push(`2026-07-${String(d).padStart(2, "0")}`)
 let n = 0;
 for (const day of days) {
   const meals = [
-    [breakfasts[n % 4], "08:30"],
-    [lunches[(n + 1) % 4], "13:15"],
-    [snacks[n % 4], "17:00"],
-    [dinners[(n + 2) % 4], "20:30"],
+    [breakfasts[n % 4], "08:30", "breakfast"],
+    [lunches[(n + 1) % 4], "13:15", "lunch"],
+    [snacks[n % 4], "17:00", "snacks"],
+    [dinners[(n + 2) % 4], "20:30", "dinner"],
   ];
   // skip dinner on one day for realism
   const chosen = day.endsWith("05") ? meals.slice(0, 3) : meals;
-  for (const [[name, qty, kcal, p, c, f], time] of chosen) {
+  for (const [[name, qty, kcal, p, c, f], time, slot] of chosen) {
     await db.query(
-      `insert into food_entries (user_id, name, quantity, calories, protein_g, carbs_g, fat_g, source, logged_at, logged_date)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10)`,
-      [userId, name, qty, kcal, p, c, f, sources[n % 3], `${day}T${time}:00+05:30`, day],
+      `insert into food_entries (user_id, name, quantity, calories, protein_g, carbs_g, fat_g, source, meal_slot, logged_at, logged_date)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11)`,
+      [userId, name, qty, kcal, p, c, f, sources[n % 3], slot, `${day}T${time}:00+05:30`, day],
+    );
+  }
+  // water: 4-8 glasses per day
+  await db.query(
+    `insert into water_log (user_id, date, glasses) values ($1, $2, $3)
+     on conflict (user_id, date) do update set glasses = $3`,
+    [userId, day, 4 + (n % 5)],
+  );
+  // weight: every other day, drifting down 79.2 -> ~78
+  if (n % 2 === 0) {
+    await db.query(
+      `insert into weight_entries (user_id, weight_kg, logged_at, logged_date)
+       values ($1, $2, $3::timestamptz, $4)`,
+      [userId, Math.round((79.2 - n * 0.09) * 10) / 10, `${day}T07:30:00+05:30`, day],
     );
   }
   n++;

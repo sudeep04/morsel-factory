@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import type { AnalyzedItem } from "@/lib/schemas";
+import type { MealSlotName } from "@/lib/slots";
 import { ConfirmSheet } from "@/components/add/ConfirmSheet";
 
 const EXAMPLES = ["chicken 200gm", "2 rotis with dal", "masala dosa", "paneer bhurji 150g + 1 chapati"];
 
-export function TextAnalyzeForm() {
+export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | null }) {
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +101,9 @@ export function TextAnalyzeForm() {
         </div>
       )}
 
-      {items && <ConfirmSheet items={items} source="text" onClose={() => setItems(null)} />}
+      {items && (
+        <ConfirmSheet items={items} source="text" initialSlot={initialSlot} onClose={() => setItems(null)} />
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { AnalyzedItem } from "@/lib/schemas";
 import type { EntrySource } from "@/lib/db/schema";
 import { createEntries } from "@/lib/actions/entries";
+import { MEAL_SLOTS, inferSlotNow, slotLabels, type MealSlotName } from "@/lib/slots";
 import { Sheet } from "@/components/ui/Sheet";
 import { NumberField } from "@/components/ui/NumberField";
 import { useToast } from "@/components/ui/Toast";
@@ -22,12 +23,15 @@ interface EditableItem {
 export function ConfirmSheet({
   items,
   source,
+  initialSlot,
   onClose,
 }: {
   items: AnalyzedItem[];
   source: EntrySource;
+  initialSlot?: MealSlotName | null;
   onClose: () => void;
 }) {
+  const [slot, setSlot] = useState<MealSlotName>(initialSlot ?? inferSlotNow());
   const [rows, setRows] = useState<EditableItem[]>(
     items.map((i) => ({
       name: i.name,
@@ -63,6 +67,7 @@ export function ConfirmSheet({
             fatG: Number(r.fatG) || 0,
           })),
           source,
+          slot,
         );
         show(rows.length === 1 ? "Logged ✓" : `Logged ${rows.length} items ✓`);
         onClose();
@@ -74,9 +79,24 @@ export function ConfirmSheet({
 
   return (
     <Sheet open onClose={onClose} title="Look right?">
-      <p className="-mt-2 mb-5 text-sm text-ink-dim">
+      <p className="-mt-2 mb-4 text-sm text-ink-dim">
         Gemini&apos;s estimate — tweak anything before logging.
       </p>
+      <div className="mb-5 flex gap-2">
+        {MEAL_SLOTS.map((s) => (
+          <button
+            key={s}
+            onClick={() => setSlot(s)}
+            className={`press flex-1 rounded-full border py-2 text-xs font-medium ${
+              slot === s
+                ? "border-apricot bg-apricot/15 text-apricot"
+                : "border-line bg-raised text-ink-dim"
+            }`}
+          >
+            {slotLabels[s]}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-col gap-4">
         {rows.map((row, idx) => (
           <div key={idx} className="rounded-2xl border border-line bg-raised/60 p-4">

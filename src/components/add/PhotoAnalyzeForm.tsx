@@ -3,9 +3,10 @@
 import { useRef, useState } from "react";
 import { compressImage } from "@/lib/compress";
 import type { AnalyzedItem } from "@/lib/schemas";
+import type { MealSlotName } from "@/lib/slots";
 import { ConfirmSheet } from "@/components/add/ConfirmSheet";
 
-export function PhotoAnalyzeForm() {
+export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | null }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [payload, setPayload] = useState<{ base64: string; mimeType: string } | null>(null);
@@ -120,7 +121,9 @@ export function PhotoAnalyzeForm() {
         </p>
       )}
 
-      {items && <ConfirmSheet items={items} source="photo" onClose={() => setItems(null)} />}
+      {items && (
+        <ConfirmSheet items={items} source="photo" initialSlot={initialSlot} onClose={() => setItems(null)} />
+      )}
     </div>
   );
 }

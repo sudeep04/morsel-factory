@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getProfile, getRangeAggregates, getRangeEntries } from "@/lib/db/queries";
+import { getProfile, getRangeAggregates, getRangeEntries, getWeightHistory } from "@/lib/db/queries";
 import { effectiveTargets } from "@/lib/nutrition";
 import { mondayOf, shortDate, timeIn, todayIn, weekRange } from "@/lib/dates";
 import { AnalyticsClient, type ChartDay, type DayEntry } from "@/components/analytics/AnalyticsClient";
+import { WeightCard } from "@/components/analytics/WeightCard";
 
 export default async function AnalyticsPage({
   searchParams,
@@ -26,10 +27,11 @@ export default async function AnalyticsPage({
   const trendStart = weekRange(tz, offset - 3).start;
   const targets = effectiveTargets(profile);
 
-  const [aggregates, weekEntries, trendAggregates] = await Promise.all([
+  const [aggregates, weekEntries, trendAggregates, weightHistory] = await Promise.all([
     getRangeAggregates(userId, week.start, week.end),
     getRangeEntries(userId, week.start, week.end),
     getRangeAggregates(userId, trendStart, week.end),
+    getWeightHistory(userId),
   ]);
 
   const byDate = new Map(aggregates.map((a) => [a.date, a]));
@@ -89,6 +91,16 @@ export default async function AnalyticsPage({
     : null;
   const avgCalories = avg((x) => x.calories);
   const delta = avgCalories - targets.calories;
+
+  // Week in review
+  const bestDay = logged.length
+    ? logged.reduce((best, day) =>
+        Math.abs(day.calories - targets.calories) < Math.abs(best.calories - targets.calories)
+          ? day
+          : best,
+      )
+    : null;
+  const proteinHits = logged.filter((day) => day.proteinG >= targets.proteinG * 0.9).length;
 
   const label =
     offset === 0 ? "This week" : offset === -1 ? "Last week" : `${shortDate(week.start)} – ${shortDate(week.end)}`;
@@ -150,32 +162,66 @@ export default async function AnalyticsPage({
 
       <section className="reveal-3 mt-4">
         <div className="card p-5">
+          <p className="mb-3 text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
+            Week in review
+          </p>
           {logged.length === 0 ? (
             <p className="py-4 text-center text-sm text-ink-dim">
               Nothing logged this week{offset === 0 ? " yet" : ""}.
             </p>
           ) : (
-            <div className="flex items-baseline justify-between">
-              <div>
-                <p className="text-xs text-ink-dim">
-                  Daily average · {logged.length} day{logged.length > 1 ? "s" : ""} logged
-                </p>
-                <p className="font-display tnum mt-1 text-3xl font-medium text-cream">
-                  {avgCalories.toLocaleString()}
-                  <span className="ml-1 text-sm font-normal text-ink-faint">kcal</span>
-                </p>
+            <>
+              <div className="flex items-baseline justify-between">
+                <div>
+                  <p className="text-xs text-ink-dim">
+                    Daily average · {logged.length} day{logged.length > 1 ? "s" : ""} logged
+                  </p>
+                  <p className="font-display tnum mt-1 text-3xl font-medium text-cream">
+                    {avgCalories.toLocaleString()}
+                    <span className="ml-1 text-sm font-normal text-ink-faint">kcal</span>
+                  </p>
+                </div>
+                <span
+                  className={`tnum rounded-full px-3 py-1.5 text-xs font-semibold ${
+                    delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
+                  }`}
+                >
+                  {delta > 0 ? "+" : ""}
+                  {delta.toLocaleString()} vs goal
+                </span>
               </div>
-              <span
-                className={`tnum rounded-full px-3 py-1.5 text-xs font-semibold ${
-                  delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
-                }`}
-              >
-                {delta > 0 ? "+" : ""}
-                {delta.toLocaleString()} vs goal
-              </span>
-            </div>
+              <div className="mt-4 grid grid-cols-3 gap-3 border-t border-line pt-4">
+                <div>
+                  <p className="text-[10px] tracking-wide text-ink-faint">Days logged</p>
+                  <p className="tnum mt-0.5 text-lg font-medium text-cream">
+                    {logged.length}
+                    <span className="text-xs text-ink-faint">/7</span>
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] tracking-wide text-ink-faint">Protein hit</p>
+                  <p className="tnum mt-0.5 text-lg font-medium text-protein">
+                    {Math.round((proteinHits / logged.length) * 100)}%
+                    <span className="text-xs text-ink-faint"> of days</span>
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] tracking-wide text-ink-faint">Best day</p>
+                  <p className="tnum mt-0.5 text-lg font-medium text-apricot">
+                    {bestDay ? shortDate(bestDay.date) : "—"}
+                  </p>
+                </div>
+              </div>
+            </>
           )}
         </div>
+      </section>
+
+      <section className="reveal-4 mt-4">
+        <WeightCard
+          history={weightHistory.map((w) => ({ date: w.loggedDate, kg: Math.round(w.weightKg * 10) / 10 }))}
+          currentKg={profile.weightKg ?? null}
+        />
       </section>
     </main>
   );

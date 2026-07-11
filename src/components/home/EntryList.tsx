@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import type { FoodEntry } from "@/lib/db/schema";
 import { deleteEntry, updateEntry } from "@/lib/actions/entries";
+import { MEAL_SLOTS, inferSlotFromHour, slotLabels, type MealSlotName } from "@/lib/slots";
 import { Sheet } from "@/components/ui/Sheet";
 import { NumberField } from "@/components/ui/NumberField";
 import { useToast } from "@/components/ui/Toast";
@@ -13,19 +15,46 @@ const sourceGlyph: Record<FoodEntry["source"], string> = {
   repeat: "↻",
 };
 
+const slotIcons: Record<MealSlotName, React.ReactNode> = {
+  breakfast: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5v-5Z" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c0 1-1 1.5-1 2.5M12 3.5c0 1-1 1.5-1 2.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  ),
+  lunch: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  ),
+  snacks: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M12 8c-3.5-1.6-7 .8-7 4.6C5 16.6 8 20 10.4 20c.8 0 1-.4 1.6-.4s.8.4 1.6.4C16 20 19 16.6 19 12.6c0-3.8-3.5-6.2-7-4.6Z" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M12 8c0-2 1-3.5 3-4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  ),
+  dinner: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M20 13.5A8.5 8.5 0 1 1 10.5 4 6.8 6.8 0 0 0 20 13.5Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  ),
+};
+
+function slotOf(entry: FoodEntry, timezone: string): MealSlotName {
+  if (entry.mealSlot) return entry.mealSlot;
+  const hour = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(new Date(entry.loggedAt)),
+  );
+  return inferSlotFromHour(hour);
+}
+
 export function EntryList({ entries, timezone }: { entries: FoodEntry[]; timezone: string }) {
   const [selected, setSelected] = useState<FoodEntry | null>(null);
-
-  if (entries.length === 0) {
-    return (
-      <div className="card px-6 py-10 text-center">
-        <p className="font-display text-xl text-ink-dim">Nothing on the plate yet.</p>
-        <p className="mt-2 text-sm text-ink-faint">
-          Tap <span className="text-cream">+</span> to log your first bite of the day.
-        </p>
-      </div>
-    );
-  }
 
   const timeFmt = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
@@ -33,37 +62,75 @@ export function EntryList({ entries, timezone }: { entries: FoodEntry[]; timezon
     minute: "2-digit",
   });
 
+  const bySlot = new Map<MealSlotName, FoodEntry[]>();
+  for (const e of entries) {
+    const s = slotOf(e, timezone);
+    bySlot.set(s, [...(bySlot.get(s) ?? []), e]);
+  }
+
   return (
     <>
-      <ul className="card divide-y divide-line">
-        {entries.map((entry) => (
-          <li key={entry.id}>
-            <button
-              className="press flex w-full items-center gap-4 px-5 py-4 text-left"
-              onClick={() => setSelected(entry)}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{entry.name}</p>
-                <p className="mt-0.5 text-xs text-ink-faint">
-                  {entry.quantity} · {timeFmt.format(new Date(entry.loggedAt))}{" "}
-                  <span className="ml-1 opacity-70">{sourceGlyph[entry.source]}</span>
-                </p>
-                <p className="tnum mt-1 text-[11px] text-ink-faint">
-                  <span className="text-protein">P {Math.round(entry.proteinG)}</span>
-                  {" · "}
-                  <span className="text-carbs">C {Math.round(entry.carbsG)}</span>
-                  {" · "}
-                  <span className="text-fat">F {Math.round(entry.fatG)}</span>
-                </p>
+      <div className="flex flex-col gap-3">
+        {MEAL_SLOTS.map((slot) => {
+          const slotEntries = bySlot.get(slot) ?? [];
+          const total = Math.round(slotEntries.reduce((s, e) => s + e.calories, 0));
+          return (
+            <section key={slot} className="card overflow-hidden">
+              <div className="flex items-center justify-between border-b border-line bg-raised/40 py-3 pr-2.5 pl-5">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-apricot">{slotIcons[slot]}</span>
+                  <h3 className="text-sm font-semibold">{slotLabels[slot]}</h3>
+                  {total > 0 && (
+                    <span className="tnum text-xs text-ink-faint">{total.toLocaleString()} kcal</span>
+                  )}
+                </div>
+                <Link
+                  href={`/add?slot=${slot}`}
+                  aria-label={`Add to ${slotLabels[slot]}`}
+                  className="press flex h-9 w-9 items-center justify-center rounded-full text-apricot"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                  </svg>
+                </Link>
               </div>
-              <span className="tnum font-display text-xl font-medium text-cream">
-                {Math.round(entry.calories)}
-                <span className="ml-1 text-xs font-normal text-ink-faint">kcal</span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+              {slotEntries.length === 0 ? (
+                <p className="px-5 py-3.5 text-xs text-ink-faint">Nothing yet</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {slotEntries.map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        className="press flex w-full items-center gap-4 px-5 py-3.5 text-left"
+                        onClick={() => setSelected(entry)}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{entry.name}</p>
+                          <p className="mt-0.5 text-xs text-ink-faint">
+                            {entry.quantity} · {timeFmt.format(new Date(entry.loggedAt))}{" "}
+                            <span className="ml-1 opacity-70">{sourceGlyph[entry.source]}</span>
+                          </p>
+                          <p className="tnum mt-0.5 text-[11px] text-ink-faint">
+                            <span className="text-protein">P {Math.round(entry.proteinG)}</span>
+                            {" · "}
+                            <span className="text-carbs">C {Math.round(entry.carbsG)}</span>
+                            {" · "}
+                            <span className="text-fat">F {Math.round(entry.fatG)}</span>
+                          </p>
+                        </div>
+                        <span className="tnum font-display text-lg font-medium text-cream">
+                          {Math.round(entry.calories)}
+                          <span className="ml-1 text-xs font-normal text-ink-faint">kcal</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
       {selected && <EntrySheet entry={selected} onClose={() => setSelected(null)} />}
     </>
   );

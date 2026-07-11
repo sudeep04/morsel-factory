@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { FrequentFood } from "@/lib/db/queries";
+import type { MealSlotName } from "@/lib/slots";
 import { RecentFoods } from "@/components/add/RecentFoods";
 import { TextAnalyzeForm } from "@/components/add/TextAnalyzeForm";
 import { PhotoAnalyzeForm } from "@/components/add/PhotoAnalyzeForm";
@@ -9,7 +10,13 @@ import { PhotoAnalyzeForm } from "@/components/add/PhotoAnalyzeForm";
 const TABS = ["Usuals", "Describe", "Photo"] as const;
 type Tab = (typeof TABS)[number];
 
-export function AddTabs({ foods }: { foods: FrequentFood[] }) {
+export function AddTabs({
+  foods,
+  initialSlot,
+}: {
+  foods: FrequentFood[];
+  initialSlot: MealSlotName | null;
+}) {
   const [tab, setTab] = useState<Tab>(foods.length > 0 ? "Usuals" : "Describe");
 
   return (
@@ -29,9 +36,9 @@ export function AddTabs({ foods }: { foods: FrequentFood[] }) {
       </div>
 
       <div className="reveal-2">
-        {tab === "Usuals" && <RecentFoods foods={foods} />}
-        {tab === "Describe" && <TextAnalyzeForm />}
-        {tab === "Photo" && <PhotoAnalyzeForm />}
+        {tab === "Usuals" && <RecentFoods foods={foods} initialSlot={initialSlot} />}
+        {tab === "Describe" && <TextAnalyzeForm initialSlot={initialSlot} />}
+        {tab === "Photo" && <PhotoAnalyzeForm initialSlot={initialSlot} />}
       </div>
     </div>
   );

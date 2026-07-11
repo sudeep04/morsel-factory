@@ -3,11 +3,18 @@
 import { useState, useTransition } from "react";
 import type { FrequentFood } from "@/lib/db/queries";
 import { deleteEntries, relogEntry } from "@/lib/actions/entries";
+import type { MealSlotName } from "@/lib/slots";
 import { useToast } from "@/components/ui/Toast";
 
 const MULTIPLIERS = [0.5, 1, 1.5, 2];
 
-export function RecentFoods({ foods }: { foods: FrequentFood[] }) {
+export function RecentFoods({
+  foods,
+  initialSlot,
+}: {
+  foods: FrequentFood[];
+  initialSlot?: MealSlotName | null;
+}) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const [, startTransition] = useTransition();
   const { show } = useToast();
@@ -36,6 +43,7 @@ export function RecentFoods({ foods }: { foods: FrequentFood[] }) {
             fatG: food.fatG,
           },
           multiplier,
+          initialSlot ?? undefined,
         );
         show(`${food.name} logged ✓`, {
           undo: () => startTransition(() => deleteEntries(ids)),

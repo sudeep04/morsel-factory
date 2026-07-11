@@ -98,6 +98,9 @@ export const profiles = pgTable("profiles", {
 export const entrySources = ["text", "photo", "repeat"] as const;
 export type EntrySource = (typeof entrySources)[number];
 
+export const mealSlots = ["breakfast", "lunch", "snacks", "dinner"] as const;
+export type MealSlot = (typeof mealSlots)[number];
+
 export const foodEntries = pgTable(
   "food_entries",
   {
@@ -112,6 +115,8 @@ export const foodEntries = pgTable(
     carbsG: real("carbs_g").notNull(),
     fatG: real("fat_g").notNull(),
     source: text("source", { enum: entrySources }).notNull(),
+    // Nullable for pre-slot rows; the app infers from logged_at when null.
+    mealSlot: text("meal_slot", { enum: mealSlots }),
     loggedAt: timestamp("logged_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -125,6 +130,33 @@ export const foodEntries = pgTable(
   ],
 );
 
+export const waterLog = pgTable(
+  "water_log",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    glasses: integer("glasses").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.date] })],
+);
+
+export const weightEntries = pgTable(
+  "weight_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    weightKg: real("weight_kg").notNull(),
+    loggedAt: timestamp("logged_at", { withTimezone: true }).notNull().defaultNow(),
+    loggedDate: date("logged_date").notNull(),
+  },
+  (t) => [index("idx_weight_user_date").on(t.userId, t.loggedDate)],
+);
+
 export type Profile = typeof profiles.$inferSelect;
 export type FoodEntry = typeof foodEntries.$inferSelect;
 export type NewFoodEntry = typeof foodEntries.$inferInsert;
+export type WeightEntry = typeof weightEntries.$inferSelect;

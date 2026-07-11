@@ -1,6 +1,15 @@
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { foodEntries, profiles, type FoodEntry, type Profile } from "@/lib/db/schema";
+import {
+  foodEntries,
+  profiles,
+  waterLog,
+  weightEntries,
+  type FoodEntry,
+  type Profile,
+  type WeightEntry,
+} from "@/lib/db/schema";
+import { addDays } from "@/lib/dates";
 
 export async function getProfile(userId: string): Promise<Profile | null> {
   const rows = await db.select().from(profiles).where(eq(profiles.userId, userId));
@@ -79,6 +88,43 @@ export async function getFrequentFoods(userId: string, limit = 24): Promise<Freq
     )
     .orderBy(sql`count(*) desc`, sql`max(${foodEntries.loggedAt}) desc`)
     .limit(limit);
+}
+
+/** Consecutive days logged, counting back from today (or yesterday if today is empty). */
+export async function getStreak(userId: string, today: string): Promise<number> {
+  const rows = await db
+    .selectDistinct({ date: foodEntries.loggedDate })
+    .from(foodEntries)
+    .where(and(eq(foodEntries.userId, userId), lte(foodEntries.loggedDate, today)))
+    .orderBy(desc(foodEntries.loggedDate))
+    .limit(120);
+  const dates = new Set(rows.map((r) => r.date));
+  let cursor = dates.has(today) ? today : addDays(today, -1);
+  let streak = 0;
+  while (dates.has(cursor)) {
+    streak++;
+    cursor = addDays(cursor, -1);
+  }
+  return streak;
+}
+
+export async function getWaterGlasses(userId: string, date: string): Promise<number> {
+  const rows = await db
+    .select({ glasses: waterLog.glasses })
+    .from(waterLog)
+    .where(and(eq(waterLog.userId, userId), eq(waterLog.date, date)));
+  return rows[0]?.glasses ?? 0;
+}
+
+/** Weight history, oldest first. */
+export async function getWeightHistory(userId: string, limit = 30): Promise<WeightEntry[]> {
+  const rows = await db
+    .select()
+    .from(weightEntries)
+    .where(eq(weightEntries.userId, userId))
+    .orderBy(desc(weightEntries.loggedAt))
+    .limit(limit);
+  return rows.reverse();
 }
 
 export async function getRangeEntries(

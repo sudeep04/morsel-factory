@@ -5,9 +5,10 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { foodEntries, type EntrySource } from "@/lib/db/schema";
+import { foodEntries, type EntrySource, type MealSlot } from "@/lib/db/schema";
 import { getProfile } from "@/lib/db/queries";
 import { todayIn } from "@/lib/dates";
+import { inferMealSlot, isMealSlot } from "@/lib/slots";
 import { SaveItemSchema, type SaveItem } from "@/lib/schemas";
 
 async function requireUserId(): Promise<string> {
@@ -25,10 +26,13 @@ async function userTimezone(userId: string): Promise<string> {
 export async function createEntries(
   items: SaveItem[],
   source: EntrySource,
+  mealSlot?: MealSlot,
 ): Promise<{ ids: string[] }> {
   const userId = await requireUserId();
   const parsed = z.array(SaveItemSchema).min(1).max(20).parse(items);
-  const loggedDate = todayIn(await userTimezone(userId));
+  const tz = await userTimezone(userId);
+  const loggedDate = todayIn(tz);
+  const slot: MealSlot = isMealSlot(mealSlot) ? mealSlot : inferMealSlot(new Date(), tz);
 
   const inserted = await db
     .insert(foodEntries)
@@ -42,6 +46,7 @@ export async function createEntries(
         carbsG: item.carbsG,
         fatG: item.fatG,
         source,
+        mealSlot: slot,
         loggedDate,
       })),
     )
@@ -57,6 +62,7 @@ export async function createEntries(
 export async function relogEntry(
   item: SaveItem,
   multiplier = 1,
+  mealSlot?: MealSlot,
 ): Promise<{ ids: string[] }> {
   const m = z.number().min(0.25).max(5).parse(multiplier);
   const scaled: SaveItem = {
@@ -67,7 +73,7 @@ export async function relogEntry(
     carbsG: Math.round(item.carbsG * m * 10) / 10,
     fatG: Math.round(item.fatG * m * 10) / 10,
   };
-  return createEntries([scaled], "repeat");
+  return createEntries([scaled], "repeat", mealSlot);
 }
 
 export async function updateEntry(id: string, fields: SaveItem): Promise<void> {
