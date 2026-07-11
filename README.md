@@ -1,36 +1,81 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Morsel — Calorie Tracker PWA
 
-## Getting Started
+A personal calorie/macro tracker, installable on iPhone straight from Safari
+(no App Store). Log food by typing ("chicken 200gm") or by photo — Gemini
+estimates the macros, you confirm/edit, it's saved. Repeated meals surface as
+one-tap "Usuals". Weekly analytics show your rhythm against TDEE-based targets.
 
-First, run the development server:
+## Stack
+
+- **Next.js 16** (App Router, Turbopack) + **Tailwind v4**, deployed on **Vercel**
+- **Neon Postgres** (prod) / **PGlite** embedded Postgres (local dev, `./.pglite`) via **Drizzle ORM**
+- **Auth.js v5** — Google sign-in, gated by an `ALLOWED_EMAILS` allowlist
+- **Gemini** (`@google/genai`, Interactions API, structured JSON output) for text + photo macro estimation
+
+## Local development
 
 ```bash
+npm install
+cp .env.example .env.local   # fill in values (see below)
+npx drizzle-kit migrate      # creates the local PGlite database
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+With `AUTH_DEV_LOGIN=true` in `.env.local` you get a "Dev login" button on the
+login screen that signs you in as the first `ALLOWED_EMAILS` address — no
+Google credentials needed locally. This is hard-disabled on Vercel.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Useful scripts:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `node scripts/icons.mjs` — regenerate PWA icons from the inline SVG mark
+- `node scripts/seed.mjs <userId>` — seed two weeks of demo meals (stop the dev server first; PGlite is single-process)
+- `node scripts/shots.mjs` — Playwright iPhone screenshots of every screen (server must be running)
 
-## Learn More
+## Environment variables
 
-To learn more about Next.js, take a look at the following resources:
+See `.env.example`. Summary:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Var | Notes |
+|---|---|
+| `DATABASE_URL` | Neon pooled connection string. Unset locally → PGlite. |
+| `AUTH_SECRET` | `npx auth secret` — use a different value in prod. |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google OAuth web client. |
+| `ALLOWED_EMAILS` | Comma-separated Google emails allowed to sign in. |
+| `GEMINI_API_KEY` | Google AI Studio key. |
+| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash`. |
+| `AUTH_DEV_LOGIN` | `true` locally for the dev login button. Never set on Vercel. |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploying to Vercel
 
-## Deploy on Vercel
+1. **Push to GitHub** and import the repo in Vercel (or `npx vercel link` + `npx vercel`).
+2. **Neon**: Vercel dashboard → project → Storage → Create Database → **Neon**.
+   This injects `DATABASE_URL` automatically.
+3. **Google OAuth**: [Google Cloud Console](https://console.cloud.google.com) →
+   APIs & Services → Credentials → OAuth client (Web application):
+   - JS origins: `http://localhost:3000`, `https://<app>.vercel.app`
+   - Redirect URIs: `http://localhost:3000/api/auth/callback/google`,
+     `https://<app>.vercel.app/api/auth/callback/google`
+4. **Env vars** in Vercel (Production + Preview): `AUTH_SECRET`,
+   `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ALLOWED_EMAILS`, `GEMINI_API_KEY`,
+   `GEMINI_MODEL`. Do **not** set `AUTH_DEV_LOGIN`.
+5. **Migrate the prod DB** (once per schema change), from your machine:
+   ```bash
+   DATABASE_URL="<neon-connection-string>" npx drizzle-kit migrate
+   ```
+6. Deploy. On iPhone: open the app in Safari → Share → **Add to Home Screen**.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Architecture notes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Timezone-correct days**: every entry stores UTC `logged_at` *and* a
+  `logged_date` string computed from the profile timezone at insert time, so
+  "today" and weekly aggregates are simple indexed `GROUP BY` queries.
+- **Usuals are derived, not stored**: identical (name, quantity, macros) rows
+  from the last 30 days are grouped and ranked by frequency — history *is* the
+  favorites list.
+- **Targets**: Mifflin-St Jeor BMR × activity multiplier, 30P/40C/30F split
+  (`src/lib/nutrition.ts`). Manual overrides win; blank = follow suggestion.
+- **Auth in layouts, not middleware**: the `(app)` layout redirects
+  unauthenticated users; API routes check the session themselves. (Next 16
+  renamed middleware to proxy; this app simply doesn't need either.)
+- **Gemini calls are server-only** (`src/lib/gemini.ts`), with a hand-written
+  JSON Schema for the response and zod validation on parse.
