@@ -64,7 +64,8 @@ console.log("4. Slot-aware add: Breakfast + -> Gemini describe -> confirm");
 await page.getByLabel("Add to Breakfast").click();
 await page.waitForURL("**/add?slot=breakfast", { timeout: 10000 });
 check("slot + navigates to /add?slot=breakfast", true);
-check("header shows Log Breakfast", await page.getByText("Log Breakfast").isVisible());
+await page.waitForSelector("text=Log Breakfast", { timeout: 10000 }); // skeleton streams first
+check("header shows Log Breakfast", true);
 await page.getByRole("button", { name: "Describe" }).click();
 await page.getByPlaceholder("What did you eat?").fill("2 boiled eggs");
 await page.getByLabel("Analyze").click();

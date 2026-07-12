@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 export function Sheet({
   open,
@@ -13,11 +13,44 @@ export function Sheet({
   title?: string;
   children: React.ReactNode;
 }) {
+  // iOS-safe body scroll lock: overflow:hidden alone doesn't stop background
+  // scrolling in Safari, and a scrolled page misplaces fixed layers.
   useEffect(() => {
     if (!open) return;
-    document.body.style.overflow = "hidden";
+    const scrollY = window.scrollY;
+    const { style } = document.body;
+    style.position = "fixed";
+    style.top = `-${scrollY}px`;
+    style.left = "0";
+    style.right = "0";
+    style.width = "100%";
     return () => {
-      document.body.style.overflow = "";
+      style.position = "";
+      style.top = "";
+      style.left = "";
+      style.right = "";
+      style.width = "";
+      window.scrollTo(0, scrollY);
+    };
+  }, [open]);
+
+  // Keyboard inset: when the iOS keyboard opens, shrink the sheet's usable
+  // space ourselves (via padding) so Safari doesn't shove the fixed layer
+  // off-screen to reveal the focused input.
+  const [keyboardInset, setKeyboardInset] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () =>
+      setKeyboardInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    update();
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      setKeyboardInset(0);
     };
   }, [open]);
 
@@ -32,8 +65,22 @@ export function Sheet({
         style={{ animation: "fadeIn .25s ease both" }}
       />
       <div
-        className="absolute inset-x-0 bottom-0 mx-auto max-h-[88dvh] max-w-md overflow-y-auto rounded-t-3xl border-t border-line bg-surface px-6 pt-3 pb-safe shadow-2xl shadow-black/60"
-        style={{ animation: "sheetUp .35s cubic-bezier(0.22, 1, 0.36, 1) both" }}
+        className="absolute inset-x-0 bottom-0 mx-auto max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border-t border-line bg-surface px-6 pt-3 pb-safe shadow-2xl shadow-black/60"
+        style={{
+          animation: "sheetUp .35s cubic-bezier(0.22, 1, 0.36, 1) both",
+          maxHeight: `calc(88dvh - ${keyboardInset}px)`,
+          marginBottom: keyboardInset,
+        }}
+        onFocusCapture={(e) => {
+          const target = e.target as HTMLElement;
+          if (target.matches?.("input, textarea, select")) {
+            // wait for the keyboard animation, then bring the field into view
+            setTimeout(
+              () => target.scrollIntoView({ block: "center", behavior: "smooth" }),
+              300,
+            );
+          }
+        }}
       >
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-overlay" />
         {title && (
