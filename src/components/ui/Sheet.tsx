@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export function Sheet({
   open,
@@ -13,6 +14,8 @@ export function Sheet({
   title?: string;
   children: React.ReactNode;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
   // iOS-safe body scroll lock: overflow:hidden alone doesn't stop background
   // scrolling in Safari, and a scrolled page misplaces fixed layers.
   useEffect(() => {
@@ -34,29 +37,53 @@ export function Sheet({
     };
   }, [open]);
 
-  // Keyboard inset: when the iOS keyboard opens, shrink the sheet's usable
-  // space ourselves (via padding) so Safari doesn't shove the fixed layer
-  // off-screen to reveal the focused input.
+  // Keyboard handling. The sheet itself NEVER moves off the bottom edge —
+  // instead, while a field inside the sheet is focused, we add bottom padding
+  // equal to the keyboard height so the focused field can scroll above it.
+  // The focus gate is load-bearing: iOS fires stale VisualViewport events
+  // after the keyboard closes, and an unconditional inset left the sheet
+  // floating mid-screen on real devices.
   const [keyboardInset, setKeyboardInset] = useState(0);
   useEffect(() => {
     if (!open) return;
     const vv = window.visualViewport;
     if (!vv) return;
-    const update = () =>
-      setKeyboardInset(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
-    vv.addEventListener("resize", update);
-    vv.addEventListener("scroll", update);
-    update();
+
+    const compute = () => {
+      const active = document.activeElement;
+      const editing =
+        !!active &&
+        !!panelRef.current?.contains(active) &&
+        (active as HTMLElement).matches?.("input, textarea, select");
+      const raw = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+      const inset = editing ? Math.max(0, Math.min(raw, window.innerHeight * 0.55)) : 0;
+      setKeyboardInset(inset > 40 ? inset : 0);
+    };
+    const recomputeSoon = () => setTimeout(compute, 60);
+
+    vv.addEventListener("resize", compute);
+    vv.addEventListener("scroll", compute);
+    document.addEventListener("focusin", recomputeSoon);
+    document.addEventListener("focusout", recomputeSoon);
+    compute();
     return () => {
-      vv.removeEventListener("resize", update);
-      vv.removeEventListener("scroll", update);
+      vv.removeEventListener("resize", compute);
+      vv.removeEventListener("scroll", compute);
+      document.removeEventListener("focusin", recomputeSoon);
+      document.removeEventListener("focusout", recomputeSoon);
       setKeyboardInset(0);
     };
   }, [open]);
 
-  if (!open) return null;
+  // Portal to <body>: any ancestor with a transform/filter (e.g. the page's
+  // reveal animations) becomes the containing block for position:fixed and
+  // would anchor the sheet to itself instead of the screen.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
-  return (
+  if (!open || !mounted) return null;
+
+  return createPortal(
     <div className="fixed inset-0 z-50">
       <button
         aria-label="Close"
@@ -65,11 +92,13 @@ export function Sheet({
         style={{ animation: "fadeIn .25s ease both" }}
       />
       <div
+        ref={panelRef}
+        data-sheet-panel
         className="absolute inset-x-0 bottom-0 mx-auto max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border-t border-line bg-surface px-6 pt-3 pb-safe shadow-2xl shadow-black/60"
         style={{
           animation: "sheetUp .35s cubic-bezier(0.22, 1, 0.36, 1) both",
-          maxHeight: `calc(88dvh - ${keyboardInset}px)`,
-          marginBottom: keyboardInset,
+          maxHeight: "min(88dvh, calc(100dvh - env(safe-area-inset-top) - 40px))",
+          paddingBottom: keyboardInset > 0 ? keyboardInset : undefined,
         }}
         onFocusCapture={(e) => {
           const target = e.target as HTMLElement;
@@ -92,6 +121,7 @@ export function Sheet({
         @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
         @keyframes sheetUp { from { transform: translateY(100%) } to { transform: translateY(0) } }
       `}</style>
-    </div>
+    </div>,
+    document.body,
   );
 }

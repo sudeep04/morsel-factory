@@ -59,25 +59,26 @@ export function BottomTabs() {
 
   return (
     <>
-      {/* Floating add button — raised above the bar, thumb zone */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md pb-safe">
-        <Link
-          href="/add"
-          aria-label="Add food"
-          className={`press pointer-events-auto absolute right-5 bottom-[86px] flex h-15 w-15 items-center justify-center rounded-full shadow-xl shadow-black/50 ring-1 ring-black/20 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-apricot ${
-            pathname === "/add" ? "bg-apricot text-bg" : "bg-cream text-bg"
-          }`}
-        >
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
-            <path
-              d="M12 5v14M5 12h14"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-          </svg>
-        </Link>
-      </div>
+      {/* Floating add button — raised above the bar, thumb zone.
+          Hidden on /add itself, where it would be a dead control. */}
+      {pathname !== "/add" && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md pb-safe">
+          <Link
+            href="/add"
+            aria-label="Add food"
+            className="press pointer-events-auto absolute right-5 bottom-[86px] flex h-15 w-15 items-center justify-center rounded-full bg-cream text-bg shadow-xl shadow-black/50 ring-1 ring-black/20 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-apricot"
+          >
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path
+                d="M12 5v14M5 12h14"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
+          </Link>
+        </div>
+      )}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/85 backdrop-blur-xl pb-safe">
         <div className="mx-auto grid max-w-md grid-cols-3">

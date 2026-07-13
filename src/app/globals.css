@@ -104,7 +104,9 @@
 @theme {
   --radius-card: 1.25rem;
 
-  --animate-rise: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* fill-mode backwards, NOT both: a retained end-state transform would make
+     every .reveal-* section a containing block for position:fixed children */
+  --animate-rise: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 
   @keyframes rise {
     from {
