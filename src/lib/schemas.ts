@@ -27,13 +27,14 @@ export const foodAnalysisJsonSchema = {
           protein_g: { type: "number", description: "Protein in grams" },
           carbs_g: { type: "number", description: "Carbohydrates in grams" },
           fat_g: { type: "number", description: "Fat in grams" },
+          fiber_g: { type: "number", description: "Dietary fiber in grams" },
           confidence: {
             type: "string",
             enum: ["high", "medium", "low"],
             description: "How confident the estimate is",
           },
         },
-        required: ["name", "quantity", "calories", "protein_g", "carbs_g", "fat_g", "confidence"],
+        required: ["name", "quantity", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "confidence"],
       },
     },
   },
@@ -47,6 +48,7 @@ export const AnalyzedItemSchema = z.object({
   protein_g: z.number().min(0),
   carbs_g: z.number().min(0),
   fat_g: z.number().min(0),
+  fiber_g: z.number().min(0).default(0),
   confidence: z.enum(["high", "medium", "low"]).default("medium"),
 });
 
@@ -65,6 +67,7 @@ export const SaveItemSchema = z.object({
   proteinG: z.number().min(0).max(1000),
   carbsG: z.number().min(0).max(1500),
   fatG: z.number().min(0).max(1000),
+  fiberG: z.number().min(0).max(300).default(0),
 });
 export type SaveItem = z.infer<typeof SaveItemSchema>;
 

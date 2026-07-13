@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, notExists, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   foodEntries,
+  hiddenUsuals,
   profiles,
   waterLog,
   weightEntries,
@@ -21,6 +22,7 @@ export interface DayTotals {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fiberG: number;
 }
 
 export async function getDayTotals(userId: string, date: string): Promise<DayTotals> {
@@ -30,10 +32,11 @@ export async function getDayTotals(userId: string, date: string): Promise<DayTot
       proteinG: sql<number>`coalesce(sum(${foodEntries.proteinG}), 0)::float`,
       carbsG: sql<number>`coalesce(sum(${foodEntries.carbsG}), 0)::float`,
       fatG: sql<number>`coalesce(sum(${foodEntries.fatG}), 0)::float`,
+      fiberG: sql<number>`coalesce(sum(${foodEntries.fiberG}), 0)::float`,
     })
     .from(foodEntries)
     .where(and(eq(foodEntries.userId, userId), eq(foodEntries.loggedDate, date)));
-  return rows[0] ?? { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+  return rows[0] ?? { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0 };
 }
 
 export async function getDayEntries(userId: string, date: string): Promise<FoodEntry[]> {
@@ -51,6 +54,7 @@ export interface FrequentFood {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fiberG: number;
   timesLogged: number;
   lastLogged: string;
 }
@@ -68,6 +72,7 @@ export async function getFrequentFoods(userId: string, limit = 24): Promise<Freq
       proteinG: sql<number>`${foodEntries.proteinG}::float`,
       carbsG: sql<number>`${foodEntries.carbsG}::float`,
       fatG: sql<number>`${foodEntries.fatG}::float`,
+      fiberG: sql<number>`${foodEntries.fiberG}::float`,
       timesLogged: sql<number>`count(*)::int`,
       lastLogged: sql<string>`max(${foodEntries.loggedAt})::text`,
     })
@@ -76,6 +81,18 @@ export async function getFrequentFoods(userId: string, limit = 24): Promise<Freq
       and(
         eq(foodEntries.userId, userId),
         gte(foodEntries.loggedAt, sql`now() - interval '30 days'`),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(hiddenUsuals)
+            .where(
+              and(
+                eq(hiddenUsuals.userId, foodEntries.userId),
+                eq(hiddenUsuals.name, foodEntries.name),
+                eq(hiddenUsuals.quantity, foodEntries.quantity),
+              ),
+            ),
+        ),
       ),
     )
     .groupBy(
@@ -85,6 +102,7 @@ export async function getFrequentFoods(userId: string, limit = 24): Promise<Freq
       foodEntries.proteinG,
       foodEntries.carbsG,
       foodEntries.fatG,
+      foodEntries.fiberG,
     )
     .orderBy(sql`count(*) desc`, sql`max(${foodEntries.loggedAt}) desc`)
     .limit(limit);
@@ -162,6 +180,7 @@ export async function getRangeAggregates(
       proteinG: sql<number>`coalesce(sum(${foodEntries.proteinG}), 0)::float`,
       carbsG: sql<number>`coalesce(sum(${foodEntries.carbsG}), 0)::float`,
       fatG: sql<number>`coalesce(sum(${foodEntries.fatG}), 0)::float`,
+      fiberG: sql<number>`coalesce(sum(${foodEntries.fiberG}), 0)::float`,
       entryCount: sql<number>`count(*)::int`,
     })
     .from(foodEntries)

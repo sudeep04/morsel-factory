@@ -29,6 +29,13 @@
       "when": 1783778360840,
       "tag": "0003_widget_prefs",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1783953318051,
+      "tag": "0004_fiber_hidden_usuals",
+      "breakpoints": true
     }
   ]
 }

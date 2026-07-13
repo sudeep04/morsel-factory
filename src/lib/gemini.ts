@@ -17,7 +17,7 @@ function ai(): GoogleGenAI {
 }
 
 const NUTRITION_PROMPT = `You are a meticulous nutrition estimator for a personal calorie-tracking app.
-Estimate calories and macros for the food described. Rules:
+Estimate calories, macros, and dietary fiber for the food described. Rules:
 - Quantities may use metric shorthand ("200gm", "half kg") or household units ("1 bowl", "2 rotis").
 - The user often eats Indian cuisine; use typical Indian preparations and portion sizes when ambiguous.
 - Assume cooked weight unless stated otherwise.

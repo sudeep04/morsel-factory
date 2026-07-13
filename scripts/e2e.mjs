@@ -38,12 +38,43 @@ const slots = ["Breakfast", "Lunch", "Snacks", "Dinner"];
 for (const s of slots) {
   check(`meal slot section: ${s}`, await page.getByRole("heading", { name: s }).isVisible());
 }
+// current slot ordered first with a "now" chip
+const hour = new Date().getHours();
+const expectedSlot = hour < 11 ? "Breakfast" : hour < 15 ? "Lunch" : hour < 19 ? "Snacks" : "Dinner";
+const firstSlotHeading = await page.locator("section.card h3").first().textContent();
+check(
+  `current slot (${expectedSlot}) listed first`,
+  firstSlotHeading?.trim() === expectedSlot,
+);
+check("'now' chip on current slot", await page.getByText("now", { exact: true }).isVisible());
+// meals section appears before nutrition card
+const mealsY = (await page.getByRole("heading", { name: "Meals" }).boundingBox())?.y ?? 1e9;
+const nutritionY = (await page.getByText("Nutrition", { exact: true }).boundingBox())?.y ?? 0;
+check("Meals above Nutrition", mealsY < nutritionY);
+check("Fiber row in nutrition card", await page.getByText("Fiber", { exact: true }).isVisible());
 await page.screenshot({ path: `${OUT}/1-home.png` });
+
+console.log("2b. Edit entry sheet");
+await page.locator("section.card li button").first().click();
+await page.waitForSelector("text=Edit entry", { timeout: 8000 });
+await page.waitForTimeout(700); // let the sheet slide-up animation settle
+const delBtn = page.getByLabel("Delete entry");
+const delBox = await delBtn.boundingBox();
+const vpH = page.viewportSize().height;
+check("delete button visible without scrolling", !!delBox && delBox.y + delBox.height < vpH);
+check(
+  "fiber field in edit sheet",
+  await page.getByText("Fiber", { exact: true }).first().isVisible(),
+);
+await page.getByLabel("Close").click({ position: { x: 10, y: 10 } });
+await page.waitForTimeout(400);
 
 console.log("3. Water tracker");
 // Pick a target level different from the current one (tapping the current
 // last-filled glass toggles it off, by design), so the test is state-independent.
-const waterBefore = (await page.locator("text=/ml|L/").first().textContent()) ?? "0 ml";
+const waterValue = () =>
+  page.locator(".card", { hasText: "Water" }).locator("p.tnum").first().textContent();
+const waterBefore = (await waterValue()) ?? "0 ml";
 const currentMl = waterBefore.includes("L")
   ? parseFloat(waterBefore) * 1000
   : parseInt(waterBefore);
@@ -51,14 +82,11 @@ const targetLevel = Math.round(currentMl / 250) === 5 ? 4 : 5;
 const expected = targetLevel === 5 ? "1.25 L" : "1 L";
 await page.getByLabel(`${targetLevel} glasses`).click();
 await page.waitForTimeout(1200);
-const waterAfter = await page.locator("text=/ml|L/").first().textContent();
+const waterAfter = await waterValue();
 check(`water updates on tap (${waterBefore} -> ${waterAfter})`, waterAfter?.includes(expected) ?? false);
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForTimeout(800);
-check(
-  "water persists after reload",
-  ((await page.locator("text=/ml|L/").first().textContent()) ?? "").includes(expected),
-);
+check("water persists after reload", ((await waterValue()) ?? "").includes(expected));
 
 console.log("4. Slot-aware add: Breakfast + -> Gemini describe -> confirm");
 await page.getByLabel("Add to Breakfast").click();
@@ -66,11 +94,16 @@ await page.waitForURL("**/add?slot=breakfast", { timeout: 10000 });
 check("slot + navigates to /add?slot=breakfast", true);
 await page.waitForSelector("text=Log Breakfast", { timeout: 10000 }); // skeleton streams first
 check("header shows Log Breakfast", true);
-await page.getByRole("button", { name: "Describe" }).click();
+// Describe is now the first + default tab
+check(
+  "Describe is default tab",
+  ((await page.getByRole("button", { name: "Describe" }).getAttribute("class")) ?? "").includes("bg-cream"),
+);
 await page.getByPlaceholder("What did you eat?").fill("2 boiled eggs");
 await page.getByLabel("Analyze").click();
 await page.waitForSelector("text=Look right?", { timeout: 45000 });
 check("Gemini analysis returned confirm sheet", true);
+check("fiber field in confirm sheet", await page.getByText("Fb (g)").first().isVisible());
 const bfChip = page.locator("button", { hasText: "Breakfast" }).last();
 check(
   "Breakfast slot pre-selected in sheet",
@@ -86,6 +119,8 @@ await page.screenshot({ path: `${OUT}/3-home-after-breakfast.png` });
 
 console.log("5. Usuals re-log + undo");
 await page.goto(BASE + "/add", { waitUntil: "networkidle" });
+await page.getByRole("button", { name: "Usuals" }).click();
+await page.waitForTimeout(400);
 const firstCard = page.locator("li.card").first();
 const foodName = await firstCard.locator("p").first().textContent();
 await firstCard.getByRole("button").last().click();
@@ -94,6 +129,39 @@ check(`re-log toast for "${foodName?.trim()}"`, true);
 await page.getByRole("button", { name: "Undo" }).click();
 await page.waitForTimeout(1000);
 check("undo removes toast", !(await page.getByText("logged ✓").isVisible().catch(() => false)));
+
+console.log("5b. Usuals swipe actions");
+const swipeCard = page.locator("li.card").first();
+const box = await swipeCard.boundingBox();
+await page.mouse.move(box.x + box.width - 60, box.y + 30);
+await page.mouse.down();
+await page.mouse.move(box.x + box.width - 230, box.y + 30, { steps: 8 });
+await page.mouse.up();
+await page.waitForTimeout(500);
+check("swipe reveals Remove", await swipeCard.getByText("Remove").isVisible());
+check("swipe reveals Edit", await swipeCard.getByText("Edit", { exact: true }).isVisible());
+const usualName = (await swipeCard.locator("p").first().textContent())?.trim();
+await swipeCard.getByText("Edit", { exact: true }).click();
+await page.waitForSelector("text=Look right?", { timeout: 8000 });
+check("Edit opens prefilled confirm sheet", true);
+await page.getByLabel("Close").click({ position: { x: 10, y: 10 } });
+await page.waitForTimeout(400);
+// Remove hides from usuals
+const cardCountBefore = await page.locator("li.card").count();
+const box2 = await page.locator("li.card").first().boundingBox();
+await page.mouse.move(box2.x + box2.width - 60, box2.y + 30);
+await page.mouse.down();
+await page.mouse.move(box2.x + box2.width - 230, box2.y + 30, { steps: 8 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+await page.locator("li.card").first().getByText("Remove").click();
+await page.waitForSelector("text=removed from usuals", { timeout: 8000 });
+await page.waitForTimeout(600);
+// hiding works per (name, portion) and may remove multiple macro-variants
+check(
+  `Remove hides "${usualName}" from usuals (${cardCountBefore} -> ${await page.locator("li.card").count()})`,
+  (await page.locator("li.card").count()) < cardCountBefore,
+);
 
 console.log("6. Analytics");
 await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });

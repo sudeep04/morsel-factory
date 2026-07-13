@@ -4,12 +4,14 @@ const macros = [
   { key: "protein", label: "Protein", color: "var(--color-protein)" },
   { key: "carbs", label: "Carbs", color: "var(--color-carbs)" },
   { key: "fat", label: "Fat", color: "var(--color-fat)" },
+  { key: "fiber", label: "Fiber", color: "var(--color-fiber)" },
 ] as const;
 
 export interface MacroValues {
   protein: { consumed: number; target: number };
   carbs: { consumed: number; target: number };
   fat: { consumed: number; target: number };
+  fiber: { consumed: number; target: number };
 }
 
 export function MacroBars({ values }: { values: MacroValues }) {
@@ -37,7 +39,8 @@ export function MacroBars({ values }: { values: MacroValues }) {
         {macros.map(({ key, label, color }) => {
           const { consumed, target } = values[key];
           const pct = target > 0 ? Math.round((consumed / target) * 100) : 0;
-          const over = consumed > target;
+          // exceeding the fiber guideline is a win, not a warning
+          const over = consumed > target && key !== "fiber";
           return (
             <div key={key}>
               <div className="flex items-baseline justify-between">

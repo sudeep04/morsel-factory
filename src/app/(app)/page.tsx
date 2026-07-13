@@ -26,6 +26,7 @@ export default async function HomePage() {
 
   const tz = profile.timezone;
   const today = todayIn(tz);
+  const currentSlot = inferMealSlot(new Date(), tz);
   const [totals, entries, streak, water, weights] = await Promise.all([
     getDayTotals(userId, today),
     getDayEntries(userId, today),
@@ -89,17 +90,23 @@ export default async function HomePage() {
         )}
       </section>
 
-      <section className="reveal-2 mt-4">
+      <section className="reveal-2 mt-6">
+        <h2 className="font-display mb-3 px-1 text-xl font-medium tracking-tight">Meals</h2>
+        <EntryList entries={entries} timezone={tz} currentSlot={currentSlot} />
+      </section>
+
+      <section className="reveal-3 mt-6">
         <MacroBars
           values={{
             protein: { consumed: totals.proteinG, target: targets.proteinG },
             carbs: { consumed: totals.carbsG, target: targets.carbsG },
             fat: { consumed: totals.fatG, target: targets.fatG },
+            fiber: { consumed: totals.fiberG, target: targets.fiberG },
           }}
         />
       </section>
 
-      <section className="reveal-3 mt-4 grid grid-cols-1 gap-4">
+      <section className="reveal-4 mt-4 grid grid-cols-1 gap-4">
         {profile.showWater && <WaterTracker glasses={water} />}
         {profile.showWeight && latestWeight != null && (
           <Link href="/analytics" className="card press flex items-center justify-between px-5 py-4">
@@ -137,10 +144,6 @@ export default async function HomePage() {
         )}
       </section>
 
-      <section className="reveal-4 mt-8">
-        <h2 className="font-display mb-3 px-1 text-xl font-medium tracking-tight">Meals</h2>
-        <EntryList entries={entries} timezone={tz} />
-      </section>
     </main>
   );
 }

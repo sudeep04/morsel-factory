@@ -17,6 +17,7 @@ interface EditableItem {
   proteinG: number | "";
   carbsG: number | "";
   fatG: number | "";
+  fiberG: number | "";
   confidence: AnalyzedItem["confidence"];
 }
 
@@ -40,6 +41,7 @@ export function ConfirmSheet({
       proteinG: Math.round(i.protein_g * 10) / 10,
       carbsG: Math.round(i.carbs_g * 10) / 10,
       fatG: Math.round(i.fat_g * 10) / 10,
+      fiberG: Math.round((i.fiber_g ?? 0) * 10) / 10,
       confidence: i.confidence,
     })),
   );
@@ -65,6 +67,7 @@ export function ConfirmSheet({
             proteinG: Number(r.proteinG) || 0,
             carbsG: Number(r.carbsG) || 0,
             fatG: Number(r.fatG) || 0,
+            fiberG: Number(r.fiberG) || 0,
           })),
           source,
           slot,
@@ -135,7 +138,7 @@ export function ConfirmSheet({
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-5 gap-1.5">
               <NumberField
                 label="kcal"
                 value={row.calories}
@@ -161,6 +164,13 @@ export function ConfirmSheet({
                 onChange={(v) => update(idx, { fatG: v })}
                 step={0.5}
                 accent="var(--color-fat)"
+              />
+              <NumberField
+                label="Fb (g)"
+                value={row.fiberG}
+                onChange={(v) => update(idx, { fiberG: v })}
+                step={0.5}
+                accent="var(--color-fiber)"
               />
             </div>
           </div>

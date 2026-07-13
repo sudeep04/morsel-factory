@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { foodEntries, type EntrySource, type MealSlot } from "@/lib/db/schema";
+import { foodEntries, hiddenUsuals, type EntrySource, type MealSlot } from "@/lib/db/schema";
 import { getProfile } from "@/lib/db/queries";
 import { todayIn } from "@/lib/dates";
 import { inferMealSlot, isMealSlot } from "@/lib/slots";
@@ -38,6 +38,7 @@ export async function createEntries(
         proteinG: item.proteinG,
         carbsG: item.carbsG,
         fatG: item.fatG,
+        fiberG: item.fiberG,
         source,
         mealSlot: slot,
         loggedDate,
@@ -65,6 +66,7 @@ export async function relogEntry(
     proteinG: Math.round(item.proteinG * m * 10) / 10,
     carbsG: Math.round(item.carbsG * m * 10) / 10,
     fatG: Math.round(item.fatG * m * 10) / 10,
+    fiberG: Math.round(item.fiberG * m * 10) / 10,
   };
   return createEntries([scaled], "repeat", mealSlot);
 }
@@ -81,6 +83,7 @@ export async function updateEntry(id: string, fields: SaveItem): Promise<void> {
       proteinG: parsed.proteinG,
       carbsG: parsed.carbsG,
       fatG: parsed.fatG,
+      fiberG: parsed.fiberG,
     })
     .where(and(eq(foodEntries.id, id), eq(foodEntries.userId, userId)));
   revalidatePath("/");
@@ -95,6 +98,20 @@ export async function deleteEntry(id: string): Promise<void> {
   revalidatePath("/");
   revalidatePath("/add");
   revalidatePath("/analytics");
+}
+
+/** Remove a (name, quantity) combo from the derived Usuals list. History stays intact. */
+export async function hideUsual(name: string, quantity: string): Promise<void> {
+  const userId = await requireUserId();
+  await db
+    .insert(hiddenUsuals)
+    .values({
+      userId,
+      name: z.string().min(1).max(120).parse(name),
+      quantity: z.string().min(1).max(60).parse(quantity),
+    })
+    .onConflictDoNothing();
+  revalidatePath("/add");
 }
 
 /** Undo helper for the re-log toast. */

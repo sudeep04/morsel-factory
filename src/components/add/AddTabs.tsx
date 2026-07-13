@@ -7,7 +7,7 @@ import { RecentFoods } from "@/components/add/RecentFoods";
 import { TextAnalyzeForm } from "@/components/add/TextAnalyzeForm";
 import { PhotoAnalyzeForm } from "@/components/add/PhotoAnalyzeForm";
 
-const TABS = ["Usuals", "Describe", "Photo"] as const;
+const TABS = ["Describe", "Usuals", "Photo"] as const;
 type Tab = (typeof TABS)[number];
 
 export function AddTabs({
@@ -17,7 +17,7 @@ export function AddTabs({
   foods: FrequentFood[];
   initialSlot: MealSlotName | null;
 }) {
-  const [tab, setTab] = useState<Tab>(foods.length > 0 ? "Usuals" : "Describe");
+  const [tab, setTab] = useState<Tab>("Describe");
 
   return (
     <div>

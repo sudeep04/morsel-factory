@@ -10,6 +10,7 @@ export interface ChartDay {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fiberG: number;
   entryCount: number;
 }
 
@@ -26,6 +27,7 @@ interface Targets {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fiberG: number;
 }
 
 interface Fuel {
@@ -376,12 +378,13 @@ function DayDetail({
         )}
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-3">
+      <div className="mt-4 grid grid-cols-4 gap-2.5">
         {(
           [
             ["Protein", day.proteinG, targets.proteinG, "var(--color-protein)"],
             ["Carbs", day.carbsG, targets.carbsG, "var(--color-carbs)"],
             ["Fat", day.fatG, targets.fatG, "var(--color-fat)"],
+            ["Fiber", day.fiberG, targets.fiberG, "var(--color-fiber)"],
           ] as const
         ).map(([label, val, tgt, color]) => (
           <div key={label}>

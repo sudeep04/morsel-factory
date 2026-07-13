@@ -21,6 +21,12 @@ export interface Targets {
   proteinG: number;
   carbsG: number;
   fatG: number;
+  fiberG: number;
+}
+
+/** Dietary fiber guideline: 14 g per 1,000 kcal. */
+export function fiberTarget(calories: number): number {
+  return Math.round((calories / 1000) * 14);
 }
 
 /** Mifflin-St Jeor BMR. Returns null when the profile is incomplete. */
@@ -50,7 +56,7 @@ export function suggestedCalories(p: {
 }
 
 /** 30% protein / 40% carbs / 30% fat, rounded to 5 g. */
-export function macroSplit(calories: number): Omit<Targets, "calories"> {
+export function macroSplit(calories: number): Omit<Targets, "calories" | "fiberG"> {
   const round5 = (n: number) => Math.round(n / 5) * 5;
   return {
     proteinG: round5((calories * 0.3) / 4),
@@ -62,10 +68,10 @@ export function macroSplit(calories: number): Omit<Targets, "calories"> {
 export function suggestedTargets(p: Parameters<typeof suggestedCalories>[0]): Targets | null {
   const calories = suggestedCalories(p);
   if (calories === null) return null;
-  return { calories, ...macroSplit(calories) };
+  return { calories, ...macroSplit(calories), fiberG: fiberTarget(calories) };
 }
 
-const FALLBACK: Targets = { calories: 2000, proteinG: 150, carbsG: 200, fatG: 65 };
+const FALLBACK: Targets = { calories: 2000, proteinG: 150, carbsG: 200, fatG: 65, fiberG: 28 };
 
 /**
  * The targets the app actually tracks against: user overrides where set,
@@ -81,5 +87,6 @@ export function effectiveTargets(profile: Profile | null | undefined): Targets {
     proteinG: profile?.proteinTargetG ?? (profile?.calorieTarget ? split.proteinG : suggested?.proteinG ?? split.proteinG),
     carbsG: profile?.carbsTargetG ?? (profile?.calorieTarget ? split.carbsG : suggested?.carbsG ?? split.carbsG),
     fatG: profile?.fatTargetG ?? (profile?.calorieTarget ? split.fatG : suggested?.fatG ?? split.fatG),
+    fiberG: fiberTarget(calories),
   };
 }

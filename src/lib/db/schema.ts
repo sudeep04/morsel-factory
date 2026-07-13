@@ -118,6 +118,7 @@ export const foodEntries = pgTable(
     proteinG: real("protein_g").notNull(),
     carbsG: real("carbs_g").notNull(),
     fatG: real("fat_g").notNull(),
+    fiberG: real("fiber_g").notNull().default(0),
     source: text("source", { enum: entrySources }).notNull(),
     // Nullable for pre-slot rows; the app infers from logged_at when null.
     mealSlot: text("meal_slot", { enum: mealSlots }),
@@ -132,6 +133,20 @@ export const foodEntries = pgTable(
     index("idx_entries_user_date").on(t.userId, t.loggedDate),
     index("idx_entries_user_name").on(t.userId, t.name),
   ],
+);
+
+// Usuals are derived from history; this hides specific (name, quantity)
+// combos from the derived list without touching the underlying entries.
+export const hiddenUsuals = pgTable(
+  "hidden_usuals",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    quantity: text("quantity").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.name, t.quantity] })],
 );
 
 export const waterLog = pgTable(

@@ -53,7 +53,15 @@ function slotOf(entry: FoodEntry, timezone: string): MealSlotName {
   return inferSlotFromHour(hour);
 }
 
-export function EntryList({ entries, timezone }: { entries: FoodEntry[]; timezone: string }) {
+export function EntryList({
+  entries,
+  timezone,
+  currentSlot,
+}: {
+  entries: FoodEntry[];
+  timezone: string;
+  currentSlot?: MealSlotName;
+}) {
   const [selected, setSelected] = useState<FoodEntry | null>(null);
 
   const timeFmt = new Intl.DateTimeFormat("en-US", {
@@ -68,10 +76,16 @@ export function EntryList({ entries, timezone }: { entries: FoodEntry[]; timezon
     bySlot.set(s, [...(bySlot.get(s) ?? []), e]);
   }
 
+  // The slot you're eating right now comes first (evening = Dinner on top),
+  // the rest stay chronological.
+  const orderedSlots: MealSlotName[] = currentSlot
+    ? [currentSlot, ...MEAL_SLOTS.filter((s) => s !== currentSlot)]
+    : [...MEAL_SLOTS];
+
   return (
     <>
       <div className="flex flex-col gap-3">
-        {MEAL_SLOTS.map((slot) => {
+        {orderedSlots.map((slot) => {
           const slotEntries = bySlot.get(slot) ?? [];
           const total = Math.round(slotEntries.reduce((s, e) => s + e.calories, 0));
           return (
@@ -80,6 +94,11 @@ export function EntryList({ entries, timezone }: { entries: FoodEntry[]; timezon
                 <div className="flex items-center gap-2.5">
                   <span className="text-apricot">{slotIcons[slot]}</span>
                   <h3 className="text-sm font-semibold">{slotLabels[slot]}</h3>
+                  {slot === currentSlot && (
+                    <span className="rounded-full bg-apricot/15 px-2 py-0.5 text-[9px] font-bold tracking-wide text-apricot uppercase">
+                      now
+                    </span>
+                  )}
                   {total > 0 && (
                     <span className="tnum text-xs text-ink-faint">{total.toLocaleString()} kcal</span>
                   )}
@@ -116,6 +135,8 @@ export function EntryList({ entries, timezone }: { entries: FoodEntry[]; timezon
                             <span className="text-carbs">C {Math.round(entry.carbsG)}</span>
                             {" · "}
                             <span className="text-fat">F {Math.round(entry.fatG)}</span>
+                            {" · "}
+                            <span className="text-fiber">Fb {Math.round(entry.fiberG)}</span>
                           </p>
                         </div>
                         <span className="tnum font-display text-lg font-medium text-cream">
@@ -143,6 +164,7 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
   const [protein, setProtein] = useState<number | "">(Math.round(entry.proteinG * 10) / 10);
   const [carbs, setCarbs] = useState<number | "">(Math.round(entry.carbsG * 10) / 10);
   const [fat, setFat] = useState<number | "">(Math.round(entry.fatG * 10) / 10);
+  const [fiber, setFiber] = useState<number | "">(Math.round(entry.fiberG * 10) / 10);
   const [pending, startTransition] = useTransition();
   const { show } = useToast();
 
@@ -155,6 +177,7 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
         proteinG: Number(protein) || 0,
         carbsG: Number(carbs) || 0,
         fatG: Number(fat) || 0,
+        fiberG: Number(fiber) || 0,
       });
       show("Entry updated");
       onClose();
@@ -168,7 +191,28 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
     });
 
   return (
-    <Sheet open onClose={onClose} title="Edit entry">
+    <Sheet open onClose={onClose}>
+      {/* Header: title + always-visible delete */}
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="font-display text-2xl font-medium tracking-tight">Edit entry</h2>
+        <button
+          onClick={remove}
+          disabled={pending}
+          aria-label="Delete entry"
+          className="press flex items-center gap-1.5 rounded-full border border-danger/35 bg-danger/10 px-3.5 py-2 text-sm font-medium text-danger disabled:opacity-50"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden>
+            <path
+              d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7m-7.5 0 .8 12a1.8 1.8 0 0 0 1.8 1.7h5.8a1.8 1.8 0 0 0 1.8-1.7l.8-12M10 11v6M14 11v6"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+          </svg>
+          Delete
+        </button>
+      </div>
+
       <div className="flex flex-col gap-4">
         <label className="block">
           <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">Food</span>
@@ -212,20 +256,25 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
             step={0.5}
             accent="var(--color-fat)"
           />
+          <NumberField
+            label="Fiber"
+            value={fiber}
+            onChange={setFiber}
+            suffix="g"
+            step={0.5}
+            accent="var(--color-fiber)"
+          />
         </div>
+      </div>
+
+      {/* Sticky action: always reachable, matches the confirm sheet */}
+      <div className="sticky bottom-0 -mx-6 mt-5 bg-gradient-to-t from-surface via-surface to-transparent px-6 pt-4 pb-1">
         <button
           onClick={save}
           disabled={pending || !name.trim()}
-          className="press mt-2 w-full rounded-full bg-cream py-4 font-semibold text-bg disabled:opacity-50"
+          className="press w-full rounded-full bg-cream py-4 font-semibold text-bg shadow-lg shadow-black/20 disabled:opacity-50"
         >
           {pending ? "Saving…" : "Save changes"}
-        </button>
-        <button
-          onClick={remove}
-          disabled={pending}
-          className="press w-full rounded-full border border-danger/40 py-3.5 font-medium text-danger disabled:opacity-50"
-        >
-          Delete entry
         </button>
       </div>
     </Sheet>

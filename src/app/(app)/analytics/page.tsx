@@ -43,6 +43,7 @@ export default async function AnalyticsPage({
       proteinG: a?.proteinG ?? 0,
       carbsG: a?.carbsG ?? 0,
       fatG: a?.fatG ?? 0,
+      fiberG: a?.fiberG ?? 0,
       entryCount: a?.entryCount ?? 0,
     };
   });
