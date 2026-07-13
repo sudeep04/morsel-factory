@@ -8,7 +8,8 @@ import { ConfirmSheet } from "@/components/add/ConfirmSheet";
 import { AnalyzingLabel } from "@/components/ui/Analyzing";
 
 export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | null }) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const libraryRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [payload, setPayload] = useState<{ base64: string; mimeType: string } | null>(null);
   const [hint, setHint] = useState("");
@@ -55,20 +56,26 @@ export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName |
 
   return (
     <div>
+      {/* Camera capture and library picker: iOS shows the camera directly for
+          the capture input, and the photo library for the plain one. */}
       <input
-        ref={inputRef}
+        ref={cameraRef}
         type="file"
         accept="image/*"
         capture="environment"
         className="hidden"
         onChange={(e) => pick(e.target.files?.[0])}
       />
+      <input
+        ref={libraryRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => pick(e.target.files?.[0])}
+      />
 
       {!preview ? (
-        <button
-          onClick={() => inputRef.current?.click()}
-          className="press card flex w-full flex-col items-center justify-center gap-3 border-dashed py-14"
-        >
+        <div className="card flex flex-col items-center border-dashed px-6 py-10">
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-raised">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" className="text-apricot">
               <path
@@ -79,9 +86,23 @@ export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName |
               <circle cx="12" cy="12.5" r="3.4" stroke="currentColor" strokeWidth="1.8" />
             </svg>
           </span>
-          <span className="font-medium">Snap or upload your plate</span>
-          <span className="text-xs text-ink-faint">Gemini will itemize what it sees</span>
-        </button>
+          <p className="mt-3 font-medium">Show Gemini your plate</p>
+          <p className="mt-1 text-xs text-ink-faint">It'll itemize what it sees</p>
+          <div className="mt-5 flex w-full gap-2.5">
+            <button
+              onClick={() => cameraRef.current?.click()}
+              className="press flex-1 rounded-full bg-cream py-3.5 text-sm font-semibold text-bg"
+            >
+              Snap a photo
+            </button>
+            <button
+              onClick={() => libraryRef.current?.click()}
+              className="press flex-1 rounded-full border border-line py-3.5 text-sm font-medium text-ink-dim"
+            >
+              Choose from library
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="card overflow-hidden">
           <div className="relative">

@@ -163,6 +163,43 @@ check(
   (await page.locator("li.card").count()) < cardCountBefore,
 );
 
+console.log("5c. Photo tab: camera + library pickers");
+await page.goto(BASE + "/add", { waitUntil: "networkidle" });
+await page.getByRole("button", { name: "Photo" }).click();
+await page.waitForTimeout(400);
+check("snap-a-photo button", await page.getByRole("button", { name: "Snap a photo" }).isVisible());
+check("choose-from-library button", await page.getByRole("button", { name: "Choose from library" }).isVisible());
+const inputModes = await page
+  .locator('input[type="file"]')
+  .evaluateAll((els) => els.map((e) => e.hasAttribute("capture")));
+check(
+  "one capture input + one library input",
+  inputModes.filter(Boolean).length === 1 && inputModes.filter((x) => !x).length === 1,
+);
+
+console.log("5d. Top contributors");
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.getByText("Top contributors").click();
+await page.waitForURL("**/contributors", { timeout: 10000 });
+await page.waitForSelector("text=Contributors", { timeout: 10000 });
+await page.waitForTimeout(700);
+check("total tile shows protein by default", await page.getByText(/Protein today/).isVisible());
+const proteinTotal = await page.locator(".tnum.font-display").first().textContent();
+await page.getByRole("button", { name: "Fiber" }).click();
+await page.waitForTimeout(400);
+check("switching macro updates tile", await page.getByText(/Fiber today/).isVisible());
+await page.getByRole("button", { name: "Breakfast" }).click();
+await page.waitForTimeout(400);
+check("slot filter updates tile", await page.getByText(/Fiber · Breakfast/).isVisible());
+const rows = await page.locator("ul.card li").count();
+check(`ranked list renders (${rows} rows)`, rows >= 1);
+// rows sorted descending by grams
+const grams = await page
+  .locator("ul.card li .tnum.shrink-0.font-semibold")
+  .evaluateAll((els) => els.map((e) => parseFloat(e.textContent)));
+check("rows sorted by contribution", grams.every((v, i) => i === 0 || v <= grams[i - 1]));
+check("back link to Today", await page.getByRole("link", { name: /Today/ }).first().isVisible());
+
 console.log("6. Analytics");
 await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });
 await page.waitForTimeout(900);

@@ -72,6 +72,16 @@ export function MacroBars({ values }: { values: MacroValues }) {
           );
         })}
       </div>
+
+      <Link
+        href="/contributors"
+        className="press flex items-center justify-between border-t border-line px-5 py-3.5"
+      >
+        <span className="text-sm font-medium text-apricot">Top contributors</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" className="text-apricot" aria-hidden>
+          <path d="m9.5 6 5.5 6-5.5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </Link>
     </div>
   );
 }
