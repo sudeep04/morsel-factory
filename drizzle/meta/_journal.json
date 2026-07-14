@@ -36,6 +36,27 @@
       "when": 1783953318051,
       "tag": "0004_fiber_hidden_usuals",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784044713212,
+      "tag": "0005_supplements_training",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1784047990152,
+      "tag": "0006_day_types_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1784048392387,
+      "tag": "0007_heavy_day_toggle",
+      "breakpoints": true
     }
   ]
 }

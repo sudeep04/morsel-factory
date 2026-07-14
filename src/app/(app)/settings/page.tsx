@@ -1,8 +1,15 @@
+import { redirect } from "next/navigation";
 import { auth, signOut } from "@/auth";
-import { getProfile } from "@/lib/db/queries";
+import { db } from "@/lib/db";
+import { eq } from "drizzle-orm";
+import { supplements } from "@/lib/db/schema";
+import { getDayTargets, getProfile } from "@/lib/db/queries";
+import { DAY_TYPES, defaultDayTargets, effectiveTargets, type DayTargetSet, type DayType } from "@/lib/nutrition";
 import { ProfileForm } from "@/components/settings/ProfileForm";
 import { ThemeToggle } from "@/components/settings/ThemeToggle";
 import { WidgetPrefs } from "@/components/settings/WidgetPrefs";
+import { TrainingPrefs } from "@/components/settings/TrainingPrefs";
+import { SupplementsManager } from "@/components/settings/SupplementsManager";
 
 export default async function SettingsPage({
   searchParams,
@@ -10,10 +17,29 @@ export default async function SettingsPage({
   searchParams: Promise<{ onboarding?: string }>;
 }) {
   const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = session?.user?.id;
+  if (!userId) redirect("/login");
   const user = session!.user!;
   const profile = await getProfile(userId);
   const { onboarding } = await searchParams;
+  const supplementList = onboarding
+    ? []
+    : await db.select().from(supplements).where(eq(supplements.userId, userId)).orderBy(supplements.createdAt);
+  const customDayTargets = onboarding ? {} : await getDayTargets(userId);
+  const dayTargetDefaults = defaultDayTargets(effectiveTargets(profile));
+  const dayTargetSets = Object.fromEntries(
+    DAY_TYPES.map((t) => [
+      t,
+      customDayTargets[t]
+        ? {
+            calories: customDayTargets[t].calories,
+            proteinG: customDayTargets[t].proteinG,
+            carbsG: customDayTargets[t].carbsG,
+            fatG: customDayTargets[t].fatG,
+          }
+        : dayTargetDefaults[t],
+    ]),
+  ) as Record<DayType, DayTargetSet>;
 
   return (
     <main className="px-5 pt-safe">
@@ -49,6 +75,41 @@ export default async function SettingsPage({
                 showWeight: profile?.showWeight ?? true,
               }}
             />
+            <TrainingPrefs
+              enabled={profile?.trainingMode ?? false}
+              heavyEnabled={profile?.heavyDayEnabled ?? false}
+              targets={dayTargetSets}
+            />
+            <SupplementsManager items={supplementList} />
+            <div className="card p-5">
+              <p className="font-medium">Export your data</p>
+              <p className="mt-0.5 text-xs text-ink-faint">
+                Download everything as CSV — opens in Numbers, Excel, or Sheets.
+              </p>
+              <div className="mt-4 flex gap-2">
+                <a
+                  href="/api/export?type=food"
+                  download
+                  className="press flex-1 rounded-full border border-line py-2.5 text-center text-sm font-medium text-ink-dim"
+                >
+                  Food log
+                </a>
+                <a
+                  href="/api/export?type=weight"
+                  download
+                  className="press flex-1 rounded-full border border-line py-2.5 text-center text-sm font-medium text-ink-dim"
+                >
+                  Weight
+                </a>
+                <a
+                  href="/api/export?type=water"
+                  download
+                  className="press flex-1 rounded-full border border-line py-2.5 text-center text-sm font-medium text-ink-dim"
+                >
+                  Water
+                </a>
+              </div>
+            </div>
           </div>
           <div className="card mt-8 flex items-center justify-between p-5">
             <div className="min-w-0">

@@ -59,6 +59,11 @@ for (let back = 13; back >= 0; back--) {
   days.push(d.toISOString().slice(0, 10));
 }
 
+// Idempotent: clear this user's tracked data in the window before seeding
+await db.query(`delete from food_entries where user_id = $1 and logged_date >= $2`, [userId, days[0]]);
+await db.query(`delete from water_log where user_id = $1 and date >= $2`, [userId, days[0]]);
+await db.query(`delete from weight_entries where user_id = $1 and logged_date >= $2`, [userId, days[0]]);
+
 let n = 0;
 for (const day of days) {
   const meals = [

@@ -73,6 +73,50 @@ export function suggestedTargets(p: Parameters<typeof suggestedCalories>[0]): Ta
 
 const FALLBACK: Targets = { calories: 2000, proteinG: 150, carbsG: 200, fatG: 65, fiberG: 28 };
 
+export type DayType = "rest" | "training" | "heavy";
+export const DAY_TYPES: DayType[] = ["rest", "training", "heavy"];
+export const dayTypeLabels: Record<DayType, string> = {
+  rest: "Rest",
+  training: "Training",
+  heavy: "Heavy",
+};
+
+export interface DayTargetSet {
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
+/** Suggested per-day-type targets derived from the base: rest −200, training +300, heavy +500. */
+export function defaultDayTargets(base: Targets): Record<DayType, DayTargetSet> {
+  const mk = (calories: number): DayTargetSet => ({
+    calories: Math.max(1000, calories),
+    ...macroSplit(Math.max(1000, calories)),
+  });
+  return {
+    rest: mk(base.calories - 200),
+    training: mk(base.calories + 300),
+    heavy: mk(base.calories + 500),
+  };
+}
+
+/**
+ * Targets for a specific day. With training mode on, each day type (rest /
+ * training / heavy) has its own fully-editable calorie + macro set; fiber
+ * follows that day's calories.
+ */
+export function targetsForDay(
+  profile: Profile | null | undefined,
+  dayType: DayType,
+  custom?: Partial<Record<DayType, DayTargetSet>>,
+): Targets {
+  const base = effectiveTargets(profile);
+  if (!profile?.trainingMode) return base;
+  const set = custom?.[dayType] ?? defaultDayTargets(base)[dayType];
+  return { ...set, fiberG: fiberTarget(set.calories) };
+}
+
 /**
  * The targets the app actually tracks against: user overrides where set,
  * otherwise the TDEE suggestion, otherwise a sane fallback.

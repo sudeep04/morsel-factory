@@ -82,5 +82,22 @@ export const ProfileInputSchema = z.object({
   proteinTargetG: z.number().int().min(0).max(1000).nullable(),
   carbsTargetG: z.number().int().min(0).max(1500).nullable(),
   fatTargetG: z.number().int().min(0).max(1000).nullable(),
+  // optional (not defaulted): absent means "leave unchanged" — the profile
+  // form doesn't manage this, setTrainingPrefs does
+  trainingMode: z.boolean().optional(),
 });
+
+export const DayTargetSetSchema = z.object({
+  calories: z.number().int().min(800).max(10000),
+  proteinG: z.number().int().min(0).max(1000),
+  carbsG: z.number().int().min(0).max(1500),
+  fatG: z.number().int().min(0).max(1000),
+});
+
+export const DayTargetsInputSchema = z.object({
+  rest: DayTargetSetSchema,
+  training: DayTargetSetSchema,
+  heavy: DayTargetSetSchema,
+});
+export type DayTargetsInput = z.infer<typeof DayTargetsInputSchema>;
 export type ProfileInput = z.infer<typeof ProfileInputSchema>;

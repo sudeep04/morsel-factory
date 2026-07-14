@@ -22,12 +22,16 @@ export function RecentFoods({
   const [swipedOpen, setSwipedOpen] = useState<number | null>(null);
   const [editing, setEditing] = useState<FrequentFood | null>(null);
   const [hidden, setHidden] = useState<Set<number>>(new Set());
+  const [query, setQuery] = useState("");
   const [, startTransition] = useTransition();
   const { show } = useToast();
 
-  const visible = foods.map((f, i) => [f, i] as const).filter(([, i]) => !hidden.has(i));
+  const q = query.trim().toLowerCase();
+  const visible = foods
+    .map((f, i) => [f, i] as const)
+    .filter(([f, i]) => !hidden.has(i) && (!q || f.name.toLowerCase().includes(q)));
 
-  if (visible.length === 0) {
+  if (foods.length === 0) {
     return (
       <div className="card px-6 py-12 text-center">
         <p className="font-display text-xl text-ink-dim">No usuals yet.</p>
@@ -80,9 +84,33 @@ export function RecentFoods({
 
   return (
     <>
+      <div className="card mb-3 flex items-center gap-2.5 px-4">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0 text-ink-faint" aria-hidden>
+          <circle cx="11" cy="11" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+          <path d="m16 16 4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search your usuals"
+          className="w-full bg-transparent py-3 text-sm outline-none placeholder:text-ink-faint"
+        />
+        {query && (
+          <button onClick={() => setQuery("")} aria-label="Clear search" className="press shrink-0 text-ink-faint">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
+        )}
+      </div>
       <p className="mb-3 px-1 text-xs text-ink-faint">
         Tap + to log · swipe a card left to edit or remove
       </p>
+      {visible.length === 0 && (
+        <div className="card px-6 py-8 text-center">
+          <p className="text-sm text-ink-faint">Nothing matches “{query.trim()}”.</p>
+        </div>
+      )}
       <ul className="flex flex-col gap-2.5">
         {visible.map(([food, idx]) => (
           <SwipeCard

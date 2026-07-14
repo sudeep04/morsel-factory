@@ -10,7 +10,8 @@ export default async function AddPage({
   searchParams: Promise<{ slot?: string }>;
 }) {
   const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = session?.user?.id;
+  if (!userId) redirect("/login");
 
   const profile = await getProfile(userId);
   if (!profile) redirect("/settings?onboarding=1");

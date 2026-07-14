@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "heavy_day_enabled" boolean DEFAULT false NOT NULL;

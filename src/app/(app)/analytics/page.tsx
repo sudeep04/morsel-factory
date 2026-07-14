@@ -1,8 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getProfile, getRangeAggregates, getRangeEntries, getWeightHistory } from "@/lib/db/queries";
-import { effectiveTargets } from "@/lib/nutrition";
+import {
+  getDayTargets,
+  getDayTypesInRange,
+  getProfile,
+  getRangeAggregates,
+  getRangeEntries,
+  getWeightHistory,
+} from "@/lib/db/queries";
+import { effectiveTargets, targetsForDay, type DayType } from "@/lib/nutrition";
 import { mondayOf, shortDate, timeIn, todayIn, weekRange } from "@/lib/dates";
 import { AnalyticsClient, type ChartDay, type DayEntry } from "@/components/analytics/AnalyticsClient";
 import { WeightCard } from "@/components/analytics/WeightCard";
@@ -13,7 +20,8 @@ export default async function AnalyticsPage({
   searchParams: Promise<{ w?: string; d?: string }>;
 }) {
   const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = session?.user?.id;
+  if (!userId) redirect("/login");
 
   const profile = await getProfile(userId);
   if (!profile) redirect("/settings?onboarding=1");
@@ -27,16 +35,28 @@ export default async function AnalyticsPage({
   const trendStart = weekRange(tz, offset - 3).start;
   const targets = effectiveTargets(profile);
 
-  const [aggregates, weekEntries, trendAggregates, weightHistory] = await Promise.all([
-    getRangeAggregates(userId, week.start, week.end),
-    getRangeEntries(userId, week.start, week.end),
-    getRangeAggregates(userId, trendStart, week.end),
-    getWeightHistory(userId),
-  ]);
+  const [aggregates, weekEntries, trendAggregates, weightHistory, dayTypesMap, customTargets] =
+    await Promise.all([
+      getRangeAggregates(userId, week.start, week.end),
+      getRangeEntries(userId, week.start, week.end),
+      getRangeAggregates(userId, trendStart, week.end),
+      getWeightHistory(userId),
+      getDayTypesInRange(userId, trendStart, week.end),
+      getDayTargets(userId),
+    ]);
+
+  // Per-date targets: each day is judged against ITS OWN goal (rest/training/heavy)
+  const variableTargets = profile.trainingMode;
+  const typeFor = (date: string): DayType => {
+    const t = dayTypesMap.get(date) ?? "rest";
+    return t === "heavy" && !profile.heavyDayEnabled ? "training" : t;
+  };
+  const targetsFor = (date: string) => targetsForDay(profile, typeFor(date), customTargets);
 
   const byDate = new Map(aggregates.map((a) => [a.date, a]));
   const days: ChartDay[] = week.days.map((date) => {
     const a = byDate.get(date);
+    const t = targetsFor(date);
     return {
       date,
       calories: a?.calories ?? 0,
@@ -45,6 +65,14 @@ export default async function AnalyticsPage({
       fatG: a?.fatG ?? 0,
       fiberG: a?.fiberG ?? 0,
       entryCount: a?.entryCount ?? 0,
+      dayType: typeFor(date),
+      targets: {
+        calories: t.calories,
+        proteinG: t.proteinG,
+        carbsG: t.carbsG,
+        fatG: t.fatG,
+        fiberG: t.fiberG,
+      },
     };
   });
 
@@ -73,12 +101,23 @@ export default async function AnalyticsPage({
     t.loggedDays += 1;
     trendWeeks.set(monday, t);
   }
+  // avg target per trend week, over that week's LOGGED days
+  const trendWeekDates = new Map<string, string[]>();
+  for (const a of trendAggregates) {
+    const monday = mondayOf(a.date);
+    (trendWeekDates.get(monday) ?? trendWeekDates.set(monday, []).get(monday)!).push(a.date);
+  }
   const trend = Array.from({ length: 4 }, (_, i) => {
     const monday = weekRange(tz, offset - 3 + i).start;
     const t = trendWeeks.get(monday);
+    const dates = trendWeekDates.get(monday) ?? [];
+    const avgTarget = dates.length
+      ? Math.round(dates.reduce((s, d) => s + targetsFor(d).calories, 0) / dates.length)
+      : effectiveTargets(profile).calories;
     return {
       label: shortDate(monday),
       avg: t ? t.total / t.loggedDays : 0,
+      avgTarget,
       current: i === 3,
     };
   });
@@ -91,17 +130,28 @@ export default async function AnalyticsPage({
     ? { p: avg((x) => x.proteinG), c: avg((x) => x.carbsG), f: avg((x) => x.fatG) }
     : null;
   const avgCalories = avg((x) => x.calories);
-  const delta = avgCalories - targets.calories;
 
-  // Week in review
+  // Week in review — every day judged against its OWN target
+  const adherencePct = logged.length
+    ? Math.round(
+        (logged.reduce((s, d) => s + d.calories / d.targets.calories, 0) / logged.length) * 100,
+      )
+    : 0;
+  const sumDelta = Math.round(
+    logged.reduce((s, d) => s + d.calories, 0) - logged.reduce((s, d) => s + d.targets.calories, 0),
+  );
+  const onTargetDays = logged.filter(
+    (d) => Math.abs(d.calories / d.targets.calories - 1) <= 0.1,
+  ).length;
   const bestDay = logged.length
     ? logged.reduce((best, day) =>
-        Math.abs(day.calories - targets.calories) < Math.abs(best.calories - targets.calories)
+        Math.abs(day.calories - day.targets.calories) <
+        Math.abs(best.calories - best.targets.calories)
           ? day
           : best,
       )
     : null;
-  const proteinHits = logged.filter((day) => day.proteinG >= targets.proteinG * 0.9).length;
+  const proteinHits = logged.filter((day) => day.proteinG >= day.targets.proteinG * 0.9).length;
 
   const label =
     offset === 0 ? "This week" : offset === -1 ? "Last week" : `${shortDate(week.start)} – ${shortDate(week.end)}`;
@@ -151,7 +201,7 @@ export default async function AnalyticsPage({
           key={`${offset}-${initialSelected}`}
           days={days}
           entriesByDate={entriesByDate}
-          targets={targets}
+          variable={variableTargets}
           today={today}
           offset={offset}
           currentMonday={mondayOf(today)}
@@ -177,6 +227,7 @@ export default async function AnalyticsPage({
                 <div>
                   <p className="text-xs text-ink-dim">
                     Daily average · {logged.length} day{logged.length > 1 ? "s" : ""} logged
+                    {variableTargets ? " · vs each day's own goal" : ""}
                   </p>
                   <p className="font-display tnum mt-1 text-3xl font-medium text-cream">
                     {avgCalories.toLocaleString()}
@@ -185,26 +236,36 @@ export default async function AnalyticsPage({
                 </div>
                 <span
                   className={`tnum rounded-full px-3 py-1.5 text-xs font-semibold ${
-                    delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
+                    adherencePct > 110
+                      ? "bg-danger/15 text-danger"
+                      : adherencePct > 105
+                        ? "bg-carbs/15 text-carbs"
+                        : "bg-fat/15 text-fat"
                   }`}
                 >
-                  {delta > 0 ? "+" : ""}
-                  {delta.toLocaleString()} vs goal
+                  {adherencePct}% of goal · {sumDelta > 0 ? "+" : ""}
+                  {sumDelta.toLocaleString()}
                 </span>
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-3 border-t border-line pt-4">
+              <div className="mt-4 grid grid-cols-4 gap-2.5 border-t border-line pt-4">
                 <div>
-                  <p className="text-[10px] tracking-wide text-ink-faint">Days logged</p>
+                  <p className="text-[10px] tracking-wide text-ink-faint">Logged</p>
                   <p className="tnum mt-0.5 text-lg font-medium text-cream">
                     {logged.length}
                     <span className="text-xs text-ink-faint">/7</span>
                   </p>
                 </div>
                 <div>
+                  <p className="text-[10px] tracking-wide text-ink-faint">On target</p>
+                  <p className="tnum mt-0.5 text-lg font-medium text-fat">
+                    {onTargetDays}
+                    <span className="text-xs text-ink-faint">/{logged.length}</span>
+                  </p>
+                </div>
+                <div>
                   <p className="text-[10px] tracking-wide text-ink-faint">Protein hit</p>
                   <p className="tnum mt-0.5 text-lg font-medium text-protein">
                     {Math.round((proteinHits / logged.length) * 100)}%
-                    <span className="text-xs text-ink-faint"> of days</span>
                   </p>
                 </div>
                 <div>

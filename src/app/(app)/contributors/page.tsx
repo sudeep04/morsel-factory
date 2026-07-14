@@ -1,22 +1,29 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getDayEntries, getProfile } from "@/lib/db/queries";
-import { effectiveTargets } from "@/lib/nutrition";
+import { getDayEntries, getDayTargets, getDayType, getProfile } from "@/lib/db/queries";
+import { targetsForDay } from "@/lib/nutrition";
 import { todayIn } from "@/lib/dates";
 import { inferMealSlot } from "@/lib/slots";
 import { Contributors, type ContributorEntry } from "@/components/analytics/Contributors";
 
 export default async function ContributorsPage() {
   const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = session?.user?.id;
+  if (!userId) redirect("/login");
 
   const profile = await getProfile(userId);
   if (!profile) redirect("/settings?onboarding=1");
 
   const tz = profile.timezone;
   const today = todayIn(tz);
-  const [entries, targets] = [await getDayEntries(userId, today), effectiveTargets(profile)];
+  const [entries, dayType, customTargets] = await Promise.all([
+    getDayEntries(userId, today),
+    getDayType(userId, today),
+    getDayTargets(userId),
+  ]);
+  const effectiveDayType = dayType === "heavy" && !profile.heavyDayEnabled ? "training" : dayType;
+  const targets = targetsForDay(profile, effectiveDayType, customTargets);
 
   const items: ContributorEntry[] = entries.map((e) => ({
     id: e.id,

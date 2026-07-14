@@ -33,7 +33,7 @@ check("dev login lands on home", true);
 console.log("2. Home");
 await page.waitForTimeout(1700);
 check("streak chip visible", await page.getByText(/-day streak/).isVisible());
-check("calorie ring shows kcal left", await page.getByText("kcal left").isVisible());
+check("calorie ring shows kcal left/over", await page.getByText(/kcal (left|over)/).first().isVisible());
 const slots = ["Breakfast", "Lunch", "Snacks", "Dinner"];
 for (const s of slots) {
   check(`meal slot section: ${s}`, await page.getByRole("heading", { name: s }).isVisible());
@@ -73,7 +73,7 @@ console.log("3. Water tracker");
 // Pick a target level different from the current one (tapping the current
 // last-filled glass toggles it off, by design), so the test is state-independent.
 const waterValue = () =>
-  page.locator(".card", { hasText: "Water" }).locator("p.tnum").first().textContent();
+  page.locator(".card", { hasText: "Water" }).getByLabel("Enter water amount").textContent();
 const waterBefore = (await waterValue()) ?? "0 ml";
 const currentMl = waterBefore.includes("L")
   ? parseFloat(waterBefore) * 1000
@@ -200,6 +200,178 @@ const grams = await page
 check("rows sorted by contribution", grams.every((v, i) => i === 0 || v <= grams[i - 1]));
 check("back link to Today", await page.getByRole("link", { name: /Today/ }).first().isVisible());
 
+console.log("5e. Usuals search");
+await page.goto(BASE + "/add", { waitUntil: "networkidle" });
+await page.getByRole("button", { name: "Usuals" }).click();
+await page.waitForTimeout(400);
+const allCards = await page.locator("li.card").count();
+// search for the first visible card's name so the test survives data drift
+const firstUsualName = ((await page.locator("li.card p").first().textContent()) ?? "").trim();
+const searchTerm = firstUsualName.split(" ").at(-1).toLowerCase();
+await page.getByPlaceholder("Search your usuals").fill(searchTerm);
+await page.waitForTimeout(300);
+const filtered = await page.locator("li.card").count();
+check(`search "${searchTerm}" filters (${allCards} -> ${filtered})`, filtered > 0 && filtered <= allCards);
+check(
+  "filtered results match query",
+  ((await page.locator("li.card").first().textContent()) ?? "").toLowerCase().includes(searchTerm),
+);
+await page.getByLabel("Clear search").click();
+await page.waitForTimeout(300);
+check("clear restores list", (await page.locator("li.card").count()) === allCards);
+
+console.log("5f. Water manual entry (2.75 L > old 2 L cap)");
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(600);
+await page.getByLabel("Enter water amount").click();
+await page.getByLabel("Water in ml").fill("2750");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(1000);
+const waterCard = page.locator(".card", { hasText: "Water" }).first();
+check("manual water shows 2.75 L", ((await waterCard.textContent()) ?? "").includes("2.75 L"));
+await page.reload({ waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+check("manual water persists", ((await page.locator(".card", { hasText: "Water" }).first().textContent()) ?? "").includes("2.75 L"));
+
+console.log("5g. Collapse/expand meal slots");
+const firstSlotSection = page.locator("section.card").first();
+const entriesBefore = await firstSlotSection.locator("li").count();
+await firstSlotSection.getByLabel(/^Collapse /).click();
+await page.waitForTimeout(300);
+check("collapse hides entries", (await firstSlotSection.locator("li").count()) === 0 && entriesBefore > 0);
+await page.reload({ waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+check(
+  "collapsed state persists after reload",
+  (await page.locator("section.card").first().locator("li").count()) === 0,
+);
+await page.locator("section.card").first().getByLabel(/^Expand /).click();
+await page.waitForTimeout(300);
+check(
+  "expand restores entries",
+  (await page.locator("section.card").first().locator("li").count()) === entriesBefore,
+);
+
+console.log("5h. CSV export");
+for (const [type, header] of [
+  ["food", "date,time_utc,meal,food"],
+  ["weight", "date,weight_kg"],
+  ["water", "date,glasses,ml"],
+]) {
+  const res = await page.request.get(`${BASE}/api/export?type=${type}`);
+  const body = await res.text();
+  check(`export ${type}: 200 + csv header`, res.status() === 200 && body.startsWith(header));
+}
+
+console.log("5i. Supplements checklist");
+const suppName = `TestSupp${Date.now() % 100000}`; // unique per run: leftover-proof
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+await page.getByPlaceholder("e.g. Creatine 5g").fill(suppName);
+await page.getByRole("button", { name: "Add", exact: true }).click();
+await page.waitForSelector(`text=${suppName}`, { timeout: 8000 });
+check("supplement added in settings", true);
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+const suppCard = page.locator(".card", { hasText: "Supplements" }).first();
+check("supplements card on home", await suppCard.isVisible());
+await suppCard.getByRole("checkbox", { name: suppName }).click();
+await page.waitForTimeout(1000);
+check("check marks taken", (await suppCard.getByRole("checkbox", { name: suppName }).getAttribute("aria-checked")) === "true");
+await page.reload({ waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+check(
+  "taken state persists",
+  (await page.locator(".card", { hasText: "Supplements" }).first().getByRole("checkbox", { name: suppName }).getAttribute("aria-checked")) === "true",
+);
+
+console.log("5j. Training-day targets");
+const heroTarget = async () => {
+  const t = await page.getByText(/of [\d,]+ kcal/).first().textContent();
+  return parseInt(t.match(/of ([\d,]+) kcal/)[1].replace(/,/g, ""));
+};
+// State-independent setup: force training mode OFF first
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+const modeSwitch = page.getByRole("switch", { name: "Training-day targets" });
+if ((await modeSwitch.getAttribute("aria-checked")) === "true") {
+  await modeSwitch.click();
+  await page.waitForTimeout(1000);
+}
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(600);
+const baseTarget = await heroTarget();
+// Enable mode
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+await page.getByRole("switch", { name: "Training-day targets" }).click();
+await page.waitForTimeout(1200);
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+// Heavy is opt-in: default selector is 2-way (Rest / Training)
+check("Rest option shown", await page.getByRole("button", { name: "Rest day" }).isVisible());
+check("Training option shown", await page.getByRole("button", { name: "Training day" }).isVisible());
+check(
+  "Heavy hidden by default",
+  !(await page.getByRole("button", { name: "Heavy day" }).isVisible().catch(() => false)),
+);
+const chipKcal = async (label) =>
+  parseInt(((await page.getByRole("button", { name: `${label} day` }).textContent()) ?? "").match(/([\d,]+) kcal/)[1].replace(/,/g, ""));
+for (const [label, expectDelta] of [["Rest", -200], ["Training", +300]]) {
+  const advertised = await chipKcal(label);
+  await page.getByRole("button", { name: `${label} day` }).click();
+  await page.waitForTimeout(2500);
+  const hero = await heroTarget();
+  check(
+    `${label}: hero matches chip (${hero} vs ${advertised}, default = base${expectDelta >= 0 ? "+" : ""}${expectDelta})`,
+    hero === advertised && advertised === baseTarget + expectDelta,
+  );
+}
+// enable Heavy, expect the 3rd option and its targets to apply
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+await page.getByRole("switch", { name: "Heavy day type" }).click();
+await page.waitForTimeout(2500);
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+check("Heavy appears after opt-in", await page.getByRole("button", { name: "Heavy day" }).isVisible());
+const heavyAdvertised = await chipKcal("Heavy");
+await page.getByRole("button", { name: "Heavy day" }).click();
+await page.waitForTimeout(2500);
+check(
+  `Heavy: hero matches chip (${await heroTarget()} vs ${heavyAdvertised}, default = base+500)`,
+  (await heroTarget()) === heavyAdvertised && heavyAdvertised === baseTarget + 500,
+);
+
+console.log("5k. Variable-target analytics (today = heavy)");
+await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+check("day-type chip on selected day", await page.getByText("Heavy day", { exact: true }).isVisible());
+const deltaText = async () => (await page.getByText(/vs [\d,]+ goal/).first().textContent()) ?? "";
+const parseDelta = (s) => parseInt(s.match(/([+-−]?[\d,]+) vs/)[1].replace(/,|−/g, (m) => (m === "−" ? "-" : "")));
+const heavyDelta = parseDelta(await deltaText());
+check(`delta vs day's own goal shown ("${(await deltaText()).trim()}")`, /vs [\d,]+ goal/.test(await deltaText()));
+const ticks = await page.locator("svg line[stroke-dasharray='3 2.5']").count();
+check(`per-day goal ticks rendered (${ticks})`, ticks >= 2);
+// flip today to Rest: same consumption, lower goal -> delta grows by heavy-rest gap (700)
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(600);
+await page.getByRole("button", { name: "Rest day" }).click();
+await page.waitForTimeout(2500);
+await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+check("chip flips to Rest day", await page.getByText("Rest day", { exact: true }).isVisible());
+const restDelta = parseDelta(await deltaText());
+check(
+  `delta shifts by heavy-rest gap (${heavyDelta} -> ${restDelta}, expect +700)`,
+  restDelta - heavyDelta === 700,
+);
+
+// cleanup so reruns start from baseline (today already Rest)
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+await page.getByRole("switch", { name: "Heavy day type" }).click();
+await page.waitForTimeout(1000);
+await page.getByRole("switch", { name: "Training-day targets" }).click();
+await page.waitForTimeout(1200);
+await page.getByLabel(`Remove ${suppName}`).click();
+await page.waitForTimeout(800);
+
 console.log("6. Analytics");
 await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });
 await page.waitForTimeout(900);
@@ -219,12 +391,33 @@ await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${OUT}/5-analytics-bottom.png` });
 await page.getByRole("button", { name: "+ Log" }).click();
-await page.waitForSelector("text=Log today's weight", { timeout: 8000 });
+await page.waitForSelector("text=Log weight", { timeout: 8000 });
 await page.locator("input[type=number]").last().fill("77.5");
 await page.getByRole("button", { name: "Save weight" }).click();
-await page.waitForSelector("text=Weight logged", { timeout: 10000 });
-await page.waitForTimeout(1200);
-check("weight card shows 77.5 kg", await page.getByText("77.5").first().isVisible());
+// on Safari-UA contexts the save triggers a full reload — assert outcome, not toast
+await page.waitForTimeout(3000);
+await page.waitForSelector("text=Weight", { timeout: 10000 });
+check(
+  "weight card shows 77.5 kg",
+  ((await page.locator(".card", { hasText: "Weight" }).first().locator(".font-display").first().textContent()) ?? "").includes("77.5"),
+);
+
+console.log("7b. Backdated weight entry");
+await page.getByRole("button", { name: "+ Log" }).click();
+await page.waitForSelector("text=Log weight", { timeout: 8000 });
+await page.waitForTimeout(500);
+const yesterday = new Date(Date.now() - 86400000).toLocaleDateString("en-CA");
+await page.locator('input[type="date"]').last().fill(yesterday);
+await page.locator("input[type=number]").last().fill("77.9");
+await page.getByRole("button", { name: "Save weight" }).click();
+await page.waitForTimeout(3000); // reload on Safari-UA contexts
+await page.waitForSelector("text=Weight", { timeout: 10000 });
+check("backdated save completed", true);
+check(
+  "latest weight still today's (77.5)",
+  ((await page.locator(".card", { hasText: "Weight" }).first().locator(".font-display").first().textContent()) ?? "").includes("77.5"),
+);
+check("trend graph rendered", (await page.locator(".card", { hasText: "Weight" }).first().locator("svg circle").count()) >= 2);
 
 console.log("8. Weight feeds TDEE (Settings)");
 await page.goto(BASE + "/settings", { waitUntil: "networkidle" });

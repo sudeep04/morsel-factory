@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { addDays, dayLabel, mondayOf, shortDate, weeksBetween } from "@/lib/dates";
 
+export type ChartDayType = "rest" | "training" | "heavy";
+
 export interface ChartDay {
   date: string;
   calories: number;
@@ -12,6 +14,9 @@ export interface ChartDay {
   fatG: number;
   fiberG: number;
   entryCount: number;
+  dayType: ChartDayType;
+  /** THIS day's goal set — varies by day type when training mode is on */
+  targets: Targets;
 }
 
 export interface DayEntry {
@@ -39,15 +44,22 @@ interface Fuel {
 interface Props {
   days: ChartDay[];
   entriesByDate: Record<string, DayEntry[]>;
-  targets: Targets;
+  /** training mode on -> targets differ per day */
+  variable: boolean;
   today: string;
   offset: number;
   currentMonday: string;
   initialSelected: string | null;
-  trend: { label: string; avg: number; current: boolean }[];
+  trend: { label: string; avg: number; avgTarget: number; current: boolean }[];
   fuel: Fuel | null;
   fuelTargets: Fuel;
 }
+
+const dayTypeDot: Record<ChartDayType, string | null> = {
+  rest: null,
+  training: "var(--color-apricot)",
+  heavy: "var(--color-protein)",
+};
 
 const MACROS = [
   { key: "p", label: "Protein", color: "var(--color-protein)", kcalPerG: 4 },
@@ -116,7 +128,7 @@ const icons = {
 export function AnalyticsClient({
   days,
   entriesByDate,
-  targets,
+  variable,
   today,
   offset,
   currentMonday,
@@ -145,19 +157,19 @@ export function AnalyticsClient({
 
   return (
     <div className="flex flex-col gap-4">
-      <CalorieBars days={days} targets={targets} today={today} selected={selected} onSelect={goTo} />
+      <CalorieBars days={days} variable={variable} today={today} selected={selected} onSelect={goTo} />
       {sel && (
         <DayDetail
           day={sel}
           entries={entriesByDate[sel.date] ?? []}
-          targets={targets}
+          variable={variable}
           today={today}
           onStep={goTo}
         />
       )}
       <MacroRhythm days={days} today={today} selected={selected} onSelect={goTo} />
       <NutritionBalance actual={fuel} goal={fuelTargets} />
-      <TrendChart trend={trend} target={targets.calories} />
+      <TrendChart trend={trend} variable={variable} />
     </div>
   );
 }
@@ -166,13 +178,13 @@ export function AnalyticsClient({
 
 function CalorieBars({
   days,
-  targets,
+  variable,
   today,
   selected,
   onSelect,
 }: {
   days: ChartDay[];
-  targets: Targets;
+  variable: boolean;
   today: string;
   selected: string | null;
   onSelect: (date: string) => void;
@@ -182,28 +194,60 @@ function CalorieBars({
   const padTop = 26;
   const padBottom = 34;
   const chartH = H - padTop - padBottom;
-  const target = targets.calories;
-  const maxVal = Math.max(target, ...days.map((d) => d.calories)) * 1.12 || 1;
+  const maxVal =
+    Math.max(...days.map((d) => d.targets.calories), ...days.map((d) => d.calories)) * 1.12 || 1;
   const barW = 26;
   const gap = (W - 7 * barW) / 8;
-  const targetY = padTop + chartH * (1 - target / maxVal);
+  const yFor = (v: number) => padTop + chartH * (1 - v / maxVal);
+  const uniformTarget = days[0].targets.calories;
 
   return (
     <div className="card p-4">
-      <CardHeader icon={icons.flame} title="Calories" />
+      <CardHeader
+        icon={icons.flame}
+        title="Calories"
+        right={
+          variable ? (
+            <div className="flex items-center gap-2.5">
+              {(
+                [
+                  ["training", "var(--color-apricot)"],
+                  ["heavy", "var(--color-protein)"],
+                ] as const
+              ).map(([label, color]) => (
+                <span key={label} className="flex items-center gap-1 text-[9px] text-ink-faint">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
+                  {label}
+                </span>
+              ))}
+            </div>
+          ) : undefined
+        }
+      />
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
-        <line
-          x1={4}
-          x2={W - 4}
-          y1={targetY}
-          y2={targetY}
-          stroke="var(--color-ink-faint)"
-          strokeWidth="1"
-          strokeDasharray="4 5"
-        />
-        <text x={W - 4} y={targetY - 6} textAnchor="end" fontSize="9" fill="var(--color-ink-faint)">
-          goal {target.toLocaleString()}
-        </text>
+        {/* single goal line when targets don't vary; per-day goal ticks when they do */}
+        {!variable && (
+          <>
+            <line
+              x1={4}
+              x2={W - 4}
+              y1={yFor(uniformTarget)}
+              y2={yFor(uniformTarget)}
+              stroke="var(--color-ink-faint)"
+              strokeWidth="1"
+              strokeDasharray="4 5"
+            />
+            <text
+              x={W - 4}
+              y={yFor(uniformTarget) - 6}
+              textAnchor="end"
+              fontSize="9"
+              fill="var(--color-ink-faint)"
+            >
+              goal {uniformTarget.toLocaleString()}
+            </text>
+          </>
+        )}
 
         {days.map((d, i) => {
           const x = gap + i * (barW + gap);
@@ -212,7 +256,7 @@ function CalorieBars({
           const isSel = selected === d.date;
           const isToday = d.date === today;
           const future = d.date > today;
-          const over = d.calories > target;
+          const over = d.calories > d.targets.calories;
           return (
             <g key={d.date} onClick={() => !future && onSelect(d.date)}>
               <rect
@@ -264,6 +308,18 @@ function CalorieBars({
                   {Math.round(d.calories).toLocaleString()}
                 </text>
               )}
+              {/* this day's own goal tick */}
+              {variable && !future && (
+                <line
+                  x1={x - 2.5}
+                  x2={x + barW + 2.5}
+                  y1={yFor(d.targets.calories)}
+                  y2={yFor(d.targets.calories)}
+                  stroke={isSel ? "var(--color-ink-dim)" : "var(--color-ink-faint)"}
+                  strokeWidth="1.4"
+                  strokeDasharray="3 2.5"
+                />
+              )}
               <text
                 x={x + barW / 2}
                 y={H - 18}
@@ -283,6 +339,10 @@ function CalorieBars({
               >
                 {d.date.slice(8)}
               </text>
+              {/* day-type dot (training/heavy) */}
+              {variable && dayTypeDot[d.dayType] && !future && (
+                <circle cx={x + barW / 2} cy={H - 28.5} r="2" fill={dayTypeDot[d.dayType]!} />
+              )}
             </g>
           );
         })}
@@ -296,19 +356,21 @@ function CalorieBars({
 function DayDetail({
   day,
   entries,
-  targets,
+  variable,
   today,
   onStep,
 }: {
   day: ChartDay;
   entries: DayEntry[];
-  targets: Targets;
+  variable: boolean;
   today: string;
   onStep: (date: string) => void;
 }) {
   const isToday = day.date === today;
   const nextDisabled = addDays(day.date, 1) > today;
+  const targets = day.targets;
   const delta = Math.round(day.calories - targets.calories);
+  const typeLabel = { rest: "Rest day", training: "Training day", heavy: "Heavy day" }[day.dayType];
 
   const friendly = new Intl.DateTimeFormat("en-US", {
     weekday: "short",
@@ -366,16 +428,29 @@ function DayDetail({
           {Math.round(day.calories).toLocaleString()}
           <span className="ml-1 text-sm font-normal text-ink-faint">kcal</span>
         </p>
-        {day.entryCount > 0 && (
-          <span
-            className={`tnum rounded-full px-3 py-1 text-xs font-semibold ${
-              delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
-            }`}
-          >
-            {delta > 0 ? "+" : ""}
-            {delta.toLocaleString()} vs goal
-          </span>
-        )}
+        <span className="flex items-center gap-2">
+          {variable && (
+            <span
+              className="rounded-full px-2.5 py-1 text-[10px] font-semibold"
+              style={{
+                background: `color-mix(in srgb, ${dayTypeDot[day.dayType] ?? "var(--color-ink-faint)"} 15%, transparent)`,
+                color: dayTypeDot[day.dayType] ?? "var(--color-ink-dim)",
+              }}
+            >
+              {typeLabel}
+            </span>
+          )}
+          {day.entryCount > 0 && (
+            <span
+              className={`tnum rounded-full px-3 py-1 text-xs font-semibold ${
+                delta > 0 ? "bg-danger/15 text-danger" : "bg-fat/15 text-fat"
+              }`}
+            >
+              {delta > 0 ? "+" : ""}
+              {delta.toLocaleString()} vs {variable ? `${targets.calories.toLocaleString()} goal` : "goal"}
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="mt-4 grid grid-cols-4 gap-2.5">
@@ -659,38 +734,44 @@ function NutritionBalance({ actual, goal }: { actual: Fuel | null; goal: Fuel })
 
 function TrendChart({
   trend,
-  target,
+  variable,
 }: {
-  trend: { label: string; avg: number; current: boolean }[];
-  target: number;
+  trend: { label: string; avg: number; avgTarget: number; current: boolean }[];
+  variable: boolean;
 }) {
   const W = 336;
   const H = 130;
   const padTop = 18;
   const padBottom = 22;
   const chartH = H - padTop - padBottom;
-  const maxVal = Math.max(target, ...trend.map((t) => t.avg)) * 1.15 || 1;
+  const maxVal =
+    Math.max(...trend.map((t) => t.avgTarget), ...trend.map((t) => t.avg)) * 1.15 || 1;
   const barW = 44;
   const gap = (W - trend.length * barW) / (trend.length + 1);
-  const targetY = padTop + chartH * (1 - target / maxVal);
+  const yFor = (v: number) => padTop + chartH * (1 - v / maxVal);
+  const uniform = trend[0].avgTarget;
 
   return (
     <div className="card flex flex-col p-4">
       <CardHeader icon={icons.trend} title="4-week avg" />
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full flex-1">
-        <line
-          x1={2}
-          x2={W - 2}
-          y1={targetY}
-          y2={targetY}
-          stroke="var(--color-ink-faint)"
-          strokeWidth="1"
-          strokeOpacity="0.55"
-          strokeDasharray="3 4"
-        />
-        <text x={W - 4} y={targetY - 5} textAnchor="end" fontSize="8.5" fill="var(--color-ink-faint)">
-          goal {target.toLocaleString()}
-        </text>
+        {!variable && (
+          <>
+            <line
+              x1={2}
+              x2={W - 2}
+              y1={yFor(uniform)}
+              y2={yFor(uniform)}
+              stroke="var(--color-ink-faint)"
+              strokeWidth="1"
+              strokeOpacity="0.55"
+              strokeDasharray="3 4"
+            />
+            <text x={W - 4} y={yFor(uniform) - 5} textAnchor="end" fontSize="8.5" fill="var(--color-ink-faint)">
+              goal {uniform.toLocaleString()}
+            </text>
+          </>
+        )}
         {trend.map((t, i) => {
           const x = gap + i * (barW + gap);
           const h = t.avg > 0 ? Math.max((t.avg / maxVal) * chartH, 3) : 0;
@@ -708,6 +789,17 @@ function TrendChart({
                   height={h}
                   rx={6}
                   fill={t.current ? "var(--color-apricot)" : soft("var(--color-apricot)", 30)}
+                />
+              )}
+              {variable && t.avg > 0 && (
+                <line
+                  x1={x - 3}
+                  x2={x + barW + 3}
+                  y1={yFor(t.avgTarget)}
+                  y2={yFor(t.avgTarget)}
+                  stroke="var(--color-ink-faint)"
+                  strokeWidth="1.4"
+                  strokeDasharray="3 2.5"
                 />
               )}
               {t.avg > 0 && (

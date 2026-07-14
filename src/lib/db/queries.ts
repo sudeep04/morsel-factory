@@ -1,13 +1,19 @@
 import { and, desc, eq, gte, lte, notExists, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
+  dayTargets,
   foodEntries,
   hiddenUsuals,
   profiles,
+  supplementLog,
+  supplements,
+  trainingDays,
   waterLog,
   weightEntries,
+  type DayTargetRow,
   type FoodEntry,
   type Profile,
+  type Supplement,
   type WeightEntry,
 } from "@/lib/db/schema";
 import { addDays } from "@/lib/dates";
@@ -134,13 +140,81 @@ export async function getWaterGlasses(userId: string, date: string): Promise<num
   return rows[0]?.glasses ?? 0;
 }
 
-/** Weight history, oldest first. */
+export interface SupplementWithStatus extends Supplement {
+  takenToday: boolean;
+}
+
+export async function getSupplementsWithStatus(
+  userId: string,
+  date: string,
+): Promise<SupplementWithStatus[]> {
+  const rows = await db
+    .select({
+      id: supplements.id,
+      userId: supplements.userId,
+      name: supplements.name,
+      createdAt: supplements.createdAt,
+      takenToday: sql<boolean>`(${supplementLog.date} is not null)`,
+    })
+    .from(supplements)
+    .leftJoin(
+      supplementLog,
+      and(
+        eq(supplementLog.supplementId, supplements.id),
+        eq(supplementLog.userId, userId),
+        eq(supplementLog.date, date),
+      ),
+    )
+    .where(eq(supplements.userId, userId))
+    .orderBy(supplements.createdAt);
+  return rows;
+}
+
+export async function getDayType(
+  userId: string,
+  date: string,
+): Promise<"rest" | "training" | "heavy"> {
+  const rows = await db
+    .select({ dayType: trainingDays.dayType })
+    .from(trainingDays)
+    .where(and(eq(trainingDays.userId, userId), eq(trainingDays.date, date)));
+  return rows[0]?.dayType ?? "rest";
+}
+
+/** Marked day types in a date range; absent dates are rest days. */
+export async function getDayTypesInRange(
+  userId: string,
+  start: string,
+  end: string,
+): Promise<Map<string, "training" | "heavy">> {
+  const rows = await db
+    .select({ date: trainingDays.date, dayType: trainingDays.dayType })
+    .from(trainingDays)
+    .where(
+      and(
+        eq(trainingDays.userId, userId),
+        gte(trainingDays.date, start),
+        lte(trainingDays.date, end),
+      ),
+    );
+  return new Map(rows.map((r) => [r.date, r.dayType]));
+}
+
+export async function getDayTargets(
+  userId: string,
+): Promise<Partial<Record<"rest" | "training" | "heavy", DayTargetRow>>> {
+  const rows = await db.select().from(dayTargets).where(eq(dayTargets.userId, userId));
+  return Object.fromEntries(rows.map((r) => [r.dayType, r]));
+}
+
+/** Weight history, oldest first — ordered by the day it was logged FOR
+ * (loggedDate), not insert time, so backdated entries sort correctly. */
 export async function getWeightHistory(userId: string, limit = 30): Promise<WeightEntry[]> {
   const rows = await db
     .select()
     .from(weightEntries)
     .where(eq(weightEntries.userId, userId))
-    .orderBy(desc(weightEntries.loggedAt))
+    .orderBy(desc(weightEntries.loggedDate))
     .limit(limit);
   return rows.reverse();
 }

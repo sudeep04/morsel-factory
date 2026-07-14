@@ -3,23 +3,29 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import {
   getDayEntries,
+  getDayTargets,
   getDayTotals,
+  getDayType,
   getProfile,
   getStreak,
+  getSupplementsWithStatus,
   getWaterGlasses,
   getWeightHistory,
 } from "@/lib/db/queries";
-import { effectiveTargets } from "@/lib/nutrition";
+import { DAY_TYPES, defaultDayTargets, effectiveTargets, targetsForDay } from "@/lib/nutrition";
 import { friendlyToday, todayIn } from "@/lib/dates";
 import { inferMealSlot } from "@/lib/slots";
 import { IntakeHero } from "@/components/home/CalorieRing";
 import { MacroBars } from "@/components/home/MacroBars";
 import { EntryList } from "@/components/home/EntryList";
 import { WaterTracker } from "@/components/home/WaterTracker";
+import { SupplementsCard } from "@/components/home/SupplementsCard";
+import { DayTypeSelector } from "@/components/home/TrainingChip";
 
 export default async function HomePage() {
   const session = await auth();
-  const userId = session!.user!.id!;
+  const userId = session?.user?.id;
+  if (!userId) redirect("/login");
 
   const profile = await getProfile(userId);
   if (!profile) redirect("/settings?onboarding=1");
@@ -27,14 +33,29 @@ export default async function HomePage() {
   const tz = profile.timezone;
   const today = todayIn(tz);
   const currentSlot = inferMealSlot(new Date(), tz);
-  const [totals, entries, streak, water, weights] = await Promise.all([
-    getDayTotals(userId, today),
-    getDayEntries(userId, today),
-    getStreak(userId, today),
-    getWaterGlasses(userId, today),
-    getWeightHistory(userId, 2),
-  ]);
-  const targets = effectiveTargets(profile);
+  const [totals, entries, streak, water, weights, supplementList, dayType, customTargets] =
+    await Promise.all([
+      getDayTotals(userId, today),
+      getDayEntries(userId, today),
+      getStreak(userId, today),
+      getWaterGlasses(userId, today),
+      getWeightHistory(userId, 2),
+      getSupplementsWithStatus(userId, today),
+      getDayType(userId, today),
+      getDayTargets(userId),
+    ]);
+  // With Heavy disabled, a leftover 'heavy' marker counts as a training day
+  const enabledDayTypes = profile.heavyDayEnabled
+    ? DAY_TYPES
+    : DAY_TYPES.filter((t) => t !== "heavy");
+  const effectiveDayType = dayType === "heavy" && !profile.heavyDayEnabled ? "training" : dayType;
+  const targets = targetsForDay(profile, effectiveDayType, customTargets);
+  const dayCalories = (() => {
+    const defaults = defaultDayTargets(effectiveTargets(profile));
+    return Object.fromEntries(
+      DAY_TYPES.map((t) => [t, customTargets[t]?.calories ?? defaults[t].calories]),
+    ) as Record<(typeof DAY_TYPES)[number], number>;
+  })();
 
   const dinnerLogged = entries.some(
     (e) => (e.mealSlot ?? inferMealSlot(new Date(e.loggedAt), tz)) === "dinner",
@@ -81,6 +102,16 @@ export default async function HomePage() {
         )}
       </header>
 
+      {profile.trainingMode && (
+        <div className="reveal-1 mb-4">
+          <DayTypeSelector
+            dayType={effectiveDayType}
+            calories={dayCalories}
+            types={enabledDayTypes}
+          />
+        </div>
+      )}
+
       <section className="reveal-1">
         <IntakeHero consumed={totals.calories} target={targets.calories} />
         {dayClosedWell && (
@@ -107,6 +138,7 @@ export default async function HomePage() {
       </section>
 
       <section className="reveal-4 mt-4 grid grid-cols-1 gap-4">
+        <SupplementsCard items={supplementList} />
         {profile.showWater && <WaterTracker glasses={water} />}
         {profile.showWeight && latestWeight != null && (
           <Link href="/analytics" className="card press flex items-center justify-between px-5 py-4">

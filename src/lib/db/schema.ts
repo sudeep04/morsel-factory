@@ -96,6 +96,10 @@ export const profiles = pgTable("profiles", {
   // Home widget visibility
   showWater: boolean("show_water").notNull().default(true),
   showWeight: boolean("show_weight").notNull().default(true),
+  // Day-type targets (rest / training / heavy) — values live in day_targets
+  trainingMode: boolean("training_mode").notNull().default(false),
+  // Heavy is opt-in: off = just Rest + Training
+  heavyDayEnabled: boolean("heavy_day_enabled").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
 
@@ -175,7 +179,67 @@ export const weightEntries = pgTable(
   (t) => [index("idx_weight_user_date").on(t.userId, t.loggedDate)],
 );
 
+export const supplements = pgTable("supplements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const supplementLog = pgTable(
+  "supplement_log",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    supplementId: uuid("supplement_id")
+      .notNull()
+      .references(() => supplements.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.supplementId, t.date] })],
+);
+
+export const dayTypes = ["rest", "training", "heavy"] as const;
+export type DayType = (typeof dayTypes)[number];
+
+// A row marks a non-rest day; absence of a row = rest day.
+export const trainingDays = pgTable(
+  "training_days",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    dayType: text("day_type", { enum: ["training", "heavy"] })
+      .notNull()
+      .default("training"),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.date] })],
+);
+
+// Per-day-type targets, editable in Settings when training mode is on.
+export const dayTargets = pgTable(
+  "day_targets",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dayType: text("day_type", { enum: dayTypes }).notNull(),
+    calories: integer("calories").notNull(),
+    proteinG: integer("protein_g").notNull(),
+    carbsG: integer("carbs_g").notNull(),
+    fatG: integer("fat_g").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.dayType] })],
+);
+
+export type DayTargetRow = typeof dayTargets.$inferSelect;
+
 export type Profile = typeof profiles.$inferSelect;
+export type Supplement = typeof supplements.$inferSelect;
 export type FoodEntry = typeof foodEntries.$inferSelect;
 export type NewFoodEntry = typeof foodEntries.$inferInsert;
 export type WeightEntry = typeof weightEntries.$inferSelect;

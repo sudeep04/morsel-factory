@@ -25,6 +25,21 @@ export async function setWidgetPrefs(prefs: {
   revalidatePath("/settings");
 }
 
+export async function setTrainingPrefs(prefs: {
+  trainingMode?: boolean;
+  heavyDayEnabled?: boolean;
+}): Promise<void> {
+  const userId = await requireUserId();
+  const set: Record<string, boolean | Date> = { updatedAt: new Date() };
+  if (typeof prefs.trainingMode === "boolean") set.trainingMode = prefs.trainingMode;
+  if (typeof prefs.heavyDayEnabled === "boolean") set.heavyDayEnabled = prefs.heavyDayEnabled;
+
+  await db
+    .insert(profiles)
+    .values({ userId, ...set })
+    .onConflictDoUpdate({ target: profiles.userId, set });
+}
+
 export async function upsertProfile(input: ProfileInput): Promise<void> {
   const userId = await requireUserId();
   const p = ProfileInputSchema.parse(input);

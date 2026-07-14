@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { reliableRefresh } from "@/lib/refresh";
+import { useEffect, useState, useTransition } from "react";
 import type { FoodEntry } from "@/lib/db/schema";
 import { deleteEntry, updateEntry } from "@/lib/actions/entries";
 import { MEAL_SLOTS, inferSlotFromHour, slotLabels, type MealSlotName } from "@/lib/slots";
@@ -64,6 +66,32 @@ export function EntryList({
 }) {
   const [selected, setSelected] = useState<FoodEntry | null>(null);
 
+  // Collapsed slots persist per device
+  const [collapsed, setCollapsed] = useState<Set<MealSlotName>>(new Set());
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("morsel-collapsed-slots") ?? "[]");
+      if (Array.isArray(stored)) {
+        setCollapsed(new Set(stored.filter((s: unknown) => MEAL_SLOTS.includes(s as MealSlotName))));
+      }
+    } catch {
+      // ignore bad stored state
+    }
+  }, []);
+  const toggleCollapsed = (slot: MealSlotName) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(slot)) next.delete(slot);
+      else next.add(slot);
+      try {
+        localStorage.setItem("morsel-collapsed-slots", JSON.stringify([...next]));
+      } catch {
+        // non-fatal
+      }
+      return next;
+    });
+  };
+
   const timeFmt = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
     hour: "numeric",
@@ -88,10 +116,15 @@ export function EntryList({
         {orderedSlots.map((slot) => {
           const slotEntries = bySlot.get(slot) ?? [];
           const total = Math.round(slotEntries.reduce((s, e) => s + e.calories, 0));
+          const isCollapsed = collapsed.has(slot);
           return (
             <section key={slot} className="card overflow-hidden">
-              <div className="flex items-center justify-between border-b border-line bg-raised/40 py-3 pr-2.5 pl-5">
-                <div className="flex items-center gap-2.5">
+              <div className={`flex items-center justify-between py-3 pr-2.5 pl-5 ${isCollapsed ? "" : "border-b border-line bg-raised/40"}`}>
+                <button
+                  onClick={() => toggleCollapsed(slot)}
+                  aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${slotLabels[slot]}`}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
                   <span className="text-apricot">{slotIcons[slot]}</span>
                   <h3 className="text-sm font-semibold">{slotLabels[slot]}</h3>
                   {slot === currentSlot && (
@@ -102,18 +135,32 @@ export function EntryList({
                   {total > 0 && (
                     <span className="tnum text-xs text-ink-faint">{total.toLocaleString()} kcal</span>
                   )}
-                </div>
+                  {isCollapsed && slotEntries.length > 0 && (
+                    <span className="text-[10px] text-ink-faint">· {slotEntries.length} item{slotEntries.length > 1 ? "s" : ""}</span>
+                  )}
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden
+                    className="ml-auto shrink-0 text-ink-faint transition-transform"
+                    style={{ transform: isCollapsed ? "rotate(-90deg)" : "rotate(0deg)" }}
+                  >
+                    <path d="m6 9.5 6 5.5 6-5.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
                 <Link
                   href={`/add?slot=${slot}`}
                   aria-label={`Add to ${slotLabels[slot]}`}
-                  className="press flex h-9 w-9 items-center justify-center rounded-full text-apricot"
+                  className="press ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-apricot"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                     <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
                   </svg>
                 </Link>
               </div>
-              {slotEntries.length === 0 ? (
+              {isCollapsed ? null : slotEntries.length === 0 ? (
                 <p className="px-5 py-3.5 text-xs text-ink-faint">Nothing yet</p>
               ) : (
                 <ul className="divide-y divide-line">
@@ -167,6 +214,7 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
   const [fiber, setFiber] = useState<number | "">(Math.round(entry.fiberG * 10) / 10);
   const [pending, startTransition] = useTransition();
   const { show } = useToast();
+  const router = useRouter();
 
   const save = () =>
     startTransition(async () => {
@@ -181,6 +229,7 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
       });
       show("Entry updated");
       onClose();
+      reliableRefresh(router);
     });
 
   const remove = () =>
@@ -188,6 +237,7 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
       await deleteEntry(entry.id);
       show("Entry deleted");
       onClose();
+      reliableRefresh(router);
     });
 
   return (

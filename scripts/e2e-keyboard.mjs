@@ -131,7 +131,7 @@ check("FAB visible on Analytics", await page.getByLabel("Add food").isVisible())
 
 console.log("6. Weight-log sheet keyboard cycle on Analytics");
 await page.getByRole("button", { name: "+ Log" }).click();
-await page.waitForSelector("text=Log today's weight", { timeout: 8000 });
+await page.waitForSelector("text=Log weight", { timeout: 8000 });
 await page.waitForTimeout(700);
 await sheetAnchored("weight sheet opened");
 await page.locator("[data-sheet-panel] input").first().focus();
