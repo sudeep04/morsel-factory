@@ -21,8 +21,13 @@ import { EntryList } from "@/components/home/EntryList";
 import { WaterTracker } from "@/components/home/WaterTracker";
 import { SupplementsCard } from "@/components/home/SupplementsCard";
 import { DayTypeSelector } from "@/components/home/TrainingChip";
+import { DayNav } from "@/components/home/DayNav";
 
-export default async function HomePage() {
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ d?: string }>;
+}) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) redirect("/login");
@@ -32,16 +37,20 @@ export default async function HomePage() {
 
   const tz = profile.timezone;
   const today = todayIn(tz);
-  const currentSlot = inferMealSlot(new Date(), tz);
+  // Browse past days via ?d= — clamped to today and back
+  const { d } = await searchParams;
+  const viewing = d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d < today ? d : today;
+  const isToday = viewing === today;
+  const currentSlot = isToday ? inferMealSlot(new Date(), tz) : undefined;
   const [totals, entries, streak, water, weights, supplementList, dayType, customTargets] =
     await Promise.all([
-      getDayTotals(userId, today),
-      getDayEntries(userId, today),
+      getDayTotals(userId, viewing),
+      getDayEntries(userId, viewing),
       getStreak(userId, today),
-      getWaterGlasses(userId, today),
+      getWaterGlasses(userId, viewing),
       getWeightHistory(userId, 2),
-      getSupplementsWithStatus(userId, today),
-      getDayType(userId, today),
+      getSupplementsWithStatus(userId, viewing),
+      getDayType(userId, viewing),
       getDayTargets(userId),
     ]);
   // With Heavy disabled, a leftover 'heavy' marker counts as a training day
@@ -60,7 +69,14 @@ export default async function HomePage() {
   const dinnerLogged = entries.some(
     (e) => (e.mealSlot ?? inferMealSlot(new Date(e.loggedAt), tz)) === "dinner",
   );
-  const dayClosedWell = dinnerLogged && totals.calories <= targets.calories;
+  const dayClosedWell = isToday && dinnerLogged && totals.calories <= targets.calories;
+
+  const viewingFriendly = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(new Date(`${viewing}T00:00:00Z`));
 
   const latestWeight = weights.at(-1)?.weightKg ?? profile.weightKg;
   const prevWeight = weights.length >= 2 ? weights[0].weightKg : null;
@@ -71,12 +87,14 @@ export default async function HomePage() {
 
   return (
     <main className="px-5 pt-safe">
-      <header className="reveal-0 flex items-end justify-between pt-7 pb-6 px-1">
+      <header className="reveal-0 flex items-end justify-between pt-7 pb-4 px-1">
         <div>
           <p className="text-[11px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
-            {friendlyToday(tz)}
+            {isToday ? friendlyToday(tz) : viewingFriendly}
           </p>
-          <h1 className="font-display mt-1 text-4xl font-medium tracking-tight">Today</h1>
+          <h1 className="font-display mt-1 text-4xl font-medium tracking-tight">
+            {isToday ? "Today" : viewingFriendly.split(",")[0]}
+          </h1>
         </div>
         {streak >= 2 ? (
           <div className="mb-1 flex items-center gap-1.5 rounded-full border border-apricot/30 bg-apricot/10 px-3 py-1.5">
@@ -102,7 +120,11 @@ export default async function HomePage() {
         )}
       </header>
 
-      {profile.trainingMode && (
+      <div className="reveal-1 mb-4">
+        <DayNav date={viewing} today={today} />
+      </div>
+
+      {profile.trainingMode && isToday && (
         <div className="reveal-1 mb-4">
           <DayTypeSelector
             dayType={effectiveDayType}
@@ -123,7 +145,7 @@ export default async function HomePage() {
 
       <section className="reveal-2 mt-6">
         <h2 className="font-display mb-3 px-1 text-xl font-medium tracking-tight">Meals</h2>
-        <EntryList entries={entries} timezone={tz} currentSlot={currentSlot} />
+        <EntryList entries={entries} timezone={tz} currentSlot={currentSlot} showAdd={isToday} />
       </section>
 
       <section className="reveal-3 mt-6">
@@ -138,9 +160,9 @@ export default async function HomePage() {
       </section>
 
       <section className="reveal-4 mt-4 grid grid-cols-1 gap-4">
-        <SupplementsCard items={supplementList} />
-        {profile.showWater && <WaterTracker glasses={water} />}
-        {profile.showWeight && latestWeight != null && (
+        {isToday && <SupplementsCard items={supplementList} />}
+        {isToday && profile.showWater && <WaterTracker glasses={water} />}
+        {isToday && profile.showWeight && latestWeight != null && (
           <Link href="/analytics" className="card press flex items-center justify-between px-5 py-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-raised">

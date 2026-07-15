@@ -63,6 +63,8 @@ for (let back = 13; back >= 0; back--) {
 await db.query(`delete from food_entries where user_id = $1 and logged_date >= $2`, [userId, days[0]]);
 await db.query(`delete from water_log where user_id = $1 and date >= $2`, [userId, days[0]]);
 await db.query(`delete from weight_entries where user_id = $1 and logged_date >= $2`, [userId, days[0]]);
+// e2e's Remove-from-usuals test hides one dish per run — reset so Usuals repopulates
+await db.query(`delete from hidden_usuals where user_id = $1`, [userId]);
 
 let n = 0;
 for (const day of days) {

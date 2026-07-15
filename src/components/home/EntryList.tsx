@@ -7,6 +7,7 @@ import { useEffect, useState, useTransition } from "react";
 import type { FoodEntry } from "@/lib/db/schema";
 import { deleteEntry, updateEntry } from "@/lib/actions/entries";
 import { MEAL_SLOTS, inferSlotFromHour, slotLabels, type MealSlotName } from "@/lib/slots";
+import { parsePortion, formatPortion, scaleMacro } from "@/lib/portion";
 import { Sheet } from "@/components/ui/Sheet";
 import { NumberField } from "@/components/ui/NumberField";
 import { useToast } from "@/components/ui/Toast";
@@ -59,10 +60,12 @@ export function EntryList({
   entries,
   timezone,
   currentSlot,
+  showAdd = true,
 }: {
   entries: FoodEntry[];
   timezone: string;
   currentSlot?: MealSlotName;
+  showAdd?: boolean;
 }) {
   const [selected, setSelected] = useState<FoodEntry | null>(null);
 
@@ -150,15 +153,17 @@ export function EntryList({
                     <path d="m6 9.5 6 5.5 6-5.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
-                <Link
-                  href={`/add?slot=${slot}`}
-                  aria-label={`Add to ${slotLabels[slot]}`}
-                  className="press ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-apricot"
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                  </svg>
-                </Link>
+                {showAdd && (
+                  <Link
+                    href={`/add?slot=${slot}`}
+                    aria-label={`Add to ${slotLabels[slot]}`}
+                    className="press ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-apricot"
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                    </svg>
+                  </Link>
+                )}
               </div>
               {isCollapsed ? null : slotEntries.length === 0 ? (
                 <p className="px-5 py-3.5 text-xs text-ink-faint">Nothing yet</p>
@@ -205,22 +210,59 @@ export function EntryList({
 }
 
 function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void }) {
+  // Baseline = the entry's stored values; portion changes rescale from here
+  const baseline = {
+    calories: Math.round(entry.calories),
+    proteinG: Math.round(entry.proteinG * 10) / 10,
+    carbsG: Math.round(entry.carbsG * 10) / 10,
+    fatG: Math.round(entry.fatG * 10) / 10,
+    fiberG: Math.round(entry.fiberG * 10) / 10,
+  };
+  const parsed = parsePortion(entry.quantity);
   const [name, setName] = useState(entry.name);
   const [quantity, setQuantity] = useState(entry.quantity);
-  const [calories, setCalories] = useState<number | "">(Math.round(entry.calories));
-  const [protein, setProtein] = useState<number | "">(Math.round(entry.proteinG * 10) / 10);
-  const [carbs, setCarbs] = useState<number | "">(Math.round(entry.carbsG * 10) / 10);
-  const [fat, setFat] = useState<number | "">(Math.round(entry.fatG * 10) / 10);
-  const [fiber, setFiber] = useState<number | "">(Math.round(entry.fiberG * 10) / 10);
+  const [portionValue, setPortionValue] = useState<number | "">(parsed?.value ?? "");
+  const [multiplier, setMultiplierState] = useState(1);
+  const [calories, setCalories] = useState<number | "">(baseline.calories);
+  const [protein, setProtein] = useState<number | "">(baseline.proteinG);
+  const [carbs, setCarbs] = useState<number | "">(baseline.carbsG);
+  const [fat, setFat] = useState<number | "">(baseline.fatG);
+  const [fiber, setFiber] = useState<number | "">(baseline.fiberG);
   const [pending, startTransition] = useTransition();
   const { show } = useToast();
   const router = useRouter();
+
+  const applyRatio = (ratio: number) => {
+    setCalories(scaleMacro(baseline.calories, ratio, true));
+    setProtein(scaleMacro(baseline.proteinG, ratio));
+    setCarbs(scaleMacro(baseline.carbsG, ratio));
+    setFat(scaleMacro(baseline.fatG, ratio));
+    setFiber(scaleMacro(baseline.fiberG, ratio));
+  };
+
+  const onPortionChange = (v: number | "") => {
+    setPortionValue(v);
+    if (parsed && typeof v === "number" && v > 0) applyRatio(v / parsed.value);
+  };
+
+  const onMultiplier = (m: number) => {
+    setMultiplierState(m);
+    applyRatio(m);
+  };
+
+  const finalQuantity = (): string => {
+    if (parsed && typeof portionValue === "number" && portionValue > 0) {
+      return formatPortion(parsed, portionValue);
+    }
+    if (!parsed && multiplier !== 1) return `${quantity} ×${multiplier}`;
+    return quantity;
+  };
 
   const save = () =>
     startTransition(async () => {
       await updateEntry(entry.id, {
         name,
-        quantity,
+        quantity: finalQuantity(),
         calories: Number(calories) || 0,
         proteinG: Number(protein) || 0,
         carbsG: Number(carbs) || 0,
@@ -272,14 +314,59 @@ function EntrySheet({ entry, onClose }: { entry: FoodEntry; onClose: () => void 
             className="w-full rounded-xl border border-line bg-raised px-3.5 py-3 outline-none focus:border-ink-faint"
           />
         </label>
-        <label className="block">
-          <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">Portion</span>
-          <input
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            className="w-full rounded-xl border border-line bg-raised px-3.5 py-3 outline-none focus:border-ink-faint"
-          />
-        </label>
+        {parsed ? (
+          <label className="block">
+            <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">
+              Portion <span className="text-ink-faint">— macros follow</span>
+            </span>
+            <div className="flex items-center rounded-xl border border-line bg-raised focus-within:border-ink-faint">
+              {parsed.prefix.trim() && (
+                <span className="pl-3.5 text-ink-dim">{parsed.prefix.trim()}</span>
+              )}
+              <input
+                type="number"
+                inputMode="decimal"
+                step="any"
+                value={portionValue}
+                onChange={(e) =>
+                  onPortionChange(e.target.value === "" ? "" : Number(e.target.value))
+                }
+                aria-label="Portion amount"
+                className="tnum w-full bg-transparent px-3.5 py-3 outline-none"
+              />
+              <span className="pr-3.5 whitespace-nowrap text-ink-dim">
+                {parsed.suffix.trim() || "portion"}
+              </span>
+            </div>
+          </label>
+        ) : (
+          <div>
+            <label className="block">
+              <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">Portion</span>
+              <input
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="w-full rounded-xl border border-line bg-raised px-3.5 py-3 outline-none focus:border-ink-faint"
+              />
+            </label>
+            <div className="mt-2 flex items-center gap-1.5">
+              <span className="mr-1 text-[10px] text-ink-faint">scale</span>
+              {[0.5, 1, 1.5, 2].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => onMultiplier(m)}
+                  className={`press flex-1 rounded-full border py-1.5 text-xs font-medium ${
+                    multiplier === m
+                      ? "border-apricot bg-apricot/15 text-apricot"
+                      : "border-line text-ink-dim"
+                  }`}
+                >
+                  {m === 0.5 ? "½×" : m === 1.5 ? "1½×" : `${m}×`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <NumberField label="Calories" value={calories} onChange={setCalories} suffix="kcal" />
           <NumberField

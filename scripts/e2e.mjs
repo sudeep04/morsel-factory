@@ -69,6 +69,71 @@ check(
 await page.getByLabel("Close").click({ position: { x: 10, y: 10 } });
 await page.waitForTimeout(400);
 
+console.log("2d. Browse previous days from Home");
+const todayKcalText = await page.getByText(/of [\d,]+ kcal/).first().textContent();
+await page.getByLabel("Previous day").click();
+await page.waitForURL(/\/\?d=\d{4}-\d{2}-\d{2}/, { timeout: 10000 });
+await page.waitForSelector("text=Meals", { timeout: 10000 });
+await page.waitForTimeout(900);
+check("prev-day nav updates URL", page.url().includes("?d="));
+check("past day hides Today tag", !(await page.getByText("· Today").isVisible().catch(() => false)));
+check(
+  "past day hides slot quick-add",
+  !(await page.getByLabel("Add to Breakfast").isVisible().catch(() => false)),
+);
+check(
+  "past day hides water tracker",
+  !(await page.locator(".card", { hasText: "Water" }).first().isVisible().catch(() => false)),
+);
+const pastKcalText = await page.getByText(/of [\d,]+ kcal/).first().textContent();
+check(
+  `past day shows its own data (${pastKcalText?.trim()} != ${todayKcalText?.trim()})`,
+  pastKcalText !== todayKcalText,
+);
+await page.getByLabel("Next day").click();
+await page.waitForURL(BASE + "/", { timeout: 10000 });
+await page.waitForTimeout(900);
+check("next-day returns to Today", await page.getByText("· Today").isVisible());
+check("slot quick-add back on today", await page.getByLabel("Add to Breakfast").isVisible());
+
+console.log("2c. Portion scaling in edit sheet (both modes)");
+let testedNumeric = false;
+let testedChips = false;
+const entryButtons = page.locator("section.card li button");
+const entryCount = Math.min(await entryButtons.count(), 6);
+for (let i = 0; i < entryCount && !(testedNumeric && testedChips); i++) {
+  await entryButtons.nth(i).click();
+  await page.waitForSelector("text=Edit entry", { timeout: 8000 });
+  await page.waitForTimeout(500);
+  const hasNumeric = await page.getByLabel("Portion amount").isVisible().catch(() => false);
+  const kcal = page.locator("[data-sheet-panel] input[type=number]").nth(hasNumeric ? 1 : 0);
+  const k0 = parseFloat(await kcal.inputValue());
+  if (hasNumeric && !testedNumeric) {
+    const p = page.getByLabel("Portion amount");
+    const v0 = parseFloat(await p.inputValue());
+    await p.fill(String(v0 * 2));
+    await page.waitForTimeout(250);
+    const k2 = parseFloat(await kcal.inputValue());
+    check(`edit sheet numeric portion scales kcal (${k0} -> ${k2})`, Math.abs(k2 - k0 * 2) <= 1);
+    await p.fill(String(v0));
+    await page.waitForTimeout(250);
+    check("edit sheet portion restore", parseFloat(await kcal.inputValue()) === k0);
+    testedNumeric = true;
+  } else if (!hasNumeric && !testedChips) {
+    await page.locator("[data-sheet-panel]").getByRole("button", { name: "2×" }).click();
+    await page.waitForTimeout(250);
+    const k2 = parseFloat(await kcal.inputValue());
+    check(`edit sheet 2x chip scales kcal (${k0} -> ${k2})`, Math.abs(k2 - k0 * 2) <= 1);
+    await page.locator("[data-sheet-panel]").getByRole("button", { name: "1×" }).click();
+    await page.waitForTimeout(250);
+    check("edit sheet 1x restores baseline", parseFloat(await kcal.inputValue()) === k0);
+    testedChips = true;
+  }
+  await page.getByLabel("Close").click({ position: { x: 10, y: 10 } });
+  await page.waitForTimeout(400);
+}
+check("both portion modes encountered in today's entries", testedNumeric && testedChips);
+
 console.log("3. Water tracker");
 // Pick a target level different from the current one (tapping the current
 // last-filled glass toggles it off, by design), so the test is state-independent.
@@ -104,6 +169,35 @@ await page.getByLabel("Analyze").click();
 await page.waitForSelector("text=Look right?", { timeout: 45000 });
 check("Gemini analysis returned confirm sheet", true);
 check("fiber field in confirm sheet", await page.getByText("Fb (g)").first().isVisible());
+
+console.log("4b. Portion scaling in confirm sheet");
+const portionInput = page.getByLabel(/^Portion for /).first();
+check("numeric portion input for parseable quantity", await portionInput.isVisible());
+const sheetCard = page.locator(".rounded-2xl.border").first();
+const kcalField = sheetCard.locator("input[type=number]").nth(1); // 0=portion, 1=kcal
+const proteinField = sheetCard.locator("input[type=number]").nth(2);
+const origPortion = parseFloat(await portionInput.inputValue());
+const origKcal = parseFloat(await kcalField.inputValue());
+const origProtein = parseFloat(await proteinField.inputValue());
+await portionInput.fill(String(origPortion * 2));
+await page.waitForTimeout(300);
+const dblKcal = parseFloat(await kcalField.inputValue());
+const dblProtein = parseFloat(await proteinField.inputValue());
+check(
+  `doubling portion doubles kcal (${origKcal} -> ${dblKcal})`,
+  Math.abs(dblKcal - origKcal * 2) <= 1,
+);
+check(
+  `doubling portion doubles protein (${origProtein} -> ${dblProtein})`,
+  Math.abs(dblProtein - origProtein * 2) <= 0.2,
+);
+await portionInput.fill(String(origPortion));
+await page.waitForTimeout(300);
+check(
+  "restoring portion restores exact baseline",
+  parseFloat(await kcalField.inputValue()) === origKcal &&
+    parseFloat(await proteinField.inputValue()) === origProtein,
+);
 const bfChip = page.locator("button", { hasText: "Breakfast" }).last();
 check(
   "Breakfast slot pre-selected in sheet",
@@ -289,11 +383,17 @@ const heroTarget = async () => {
   const t = await page.getByText(/of [\d,]+ kcal/).first().textContent();
   return parseInt(t.match(/of ([\d,]+) kcal/)[1].replace(/,/g, ""));
 };
-// State-independent setup: force training mode OFF first
+// State-independent setup: force heavy OFF, then training mode OFF
 await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
 const modeSwitch = page.getByRole("switch", { name: "Training-day targets" });
 if ((await modeSwitch.getAttribute("aria-checked")) === "true") {
-  await modeSwitch.click();
+  const heavySwitch = page.getByRole("switch", { name: "Heavy day type" });
+  if ((await heavySwitch.getAttribute("aria-checked").catch(() => null)) === "true") {
+    await heavySwitch.click();
+    await page.waitForTimeout(1000);
+    await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+  }
+  await page.getByRole("switch", { name: "Training-day targets" }).click();
   await page.waitForTimeout(1000);
 }
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
