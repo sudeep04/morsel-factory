@@ -82,19 +82,15 @@ export async function setDayType(type: "rest" | "training" | "heavy"): Promise<v
   const t = z.enum(["rest", "training", "heavy"]).parse(type);
   const profile = await getProfile(userId);
   const date = todayIn(profile?.timezone ?? "Asia/Kolkata");
-  if (t === "rest") {
-    await db
-      .delete(trainingDays)
-      .where(and(eq(trainingDays.userId, userId), eq(trainingDays.date, date)));
-  } else {
-    await db
-      .insert(trainingDays)
-      .values({ userId, date, dayType: t })
-      .onConflictDoUpdate({
-        target: [trainingDays.userId, trainingDays.date],
-        set: { dayType: t },
-      });
-  }
+  // Always store the explicit choice — "rest" must be able to override a
+  // weekly schedule that says training/heavy.
+  await db
+    .insert(trainingDays)
+    .values({ userId, date, dayType: t })
+    .onConflictDoUpdate({
+      target: [trainingDays.userId, trainingDays.date],
+      set: { dayType: t },
+    });
 }
 
 export async function saveDayTargets(input: DayTargetsInput): Promise<void> {
@@ -121,6 +117,19 @@ export async function addSupplement(name: string): Promise<void> {
   revalidatePath("/settings");
 }
 
+export async function reorderSupplements(orderedIds: string[]): Promise<void> {
+  const userId = await requireUserId();
+  const ids = z.array(z.string().uuid()).min(1).max(50).parse(orderedIds);
+  for (let i = 0; i < ids.length; i++) {
+    await db
+      .update(supplements)
+      .set({ sortOrder: i })
+      .where(and(eq(supplements.id, ids[i]), eq(supplements.userId, userId)));
+  }
+  revalidatePath("/");
+  revalidatePath("/settings");
+}
+
 export async function removeSupplement(id: string): Promise<void> {
   const userId = await requireUserId();
   await db
@@ -130,11 +139,18 @@ export async function removeSupplement(id: string): Promise<void> {
   revalidatePath("/settings");
 }
 
-export async function setSupplementTaken(id: string, taken: boolean): Promise<void> {
+export async function setSupplementTaken(
+  id: string,
+  taken: boolean,
+  onDate?: string,
+): Promise<void> {
   const userId = await requireUserId();
   const suppId = z.string().uuid().parse(id);
   const profile = await getProfile(userId);
-  const date = todayIn(profile?.timezone ?? "Asia/Kolkata");
+  const today = todayIn(profile?.timezone ?? "Asia/Kolkata");
+  const requested = onDate ? z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(onDate) : today;
+  if (requested > today) throw new Error("Can't log supplements for the future");
+  const date = requested;
   if (taken) {
     await db
       .insert(supplementLog)

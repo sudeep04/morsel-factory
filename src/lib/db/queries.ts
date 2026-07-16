@@ -153,6 +153,7 @@ export async function getSupplementsWithStatus(
       id: supplements.id,
       userId: supplements.userId,
       name: supplements.name,
+      sortOrder: supplements.sortOrder,
       createdAt: supplements.createdAt,
       takenToday: sql<boolean>`(${supplementLog.date} is not null)`,
     })
@@ -166,19 +167,43 @@ export async function getSupplementsWithStatus(
       ),
     )
     .where(eq(supplements.userId, userId))
-    .orderBy(supplements.createdAt);
+    .orderBy(supplements.sortOrder, supplements.createdAt);
   return rows;
 }
 
+/** date -> set of supplementIds taken, for a range. */
+export async function getSupplementLogRange(
+  userId: string,
+  start: string,
+  end: string,
+): Promise<Map<string, Set<string>>> {
+  const rows = await db
+    .select({ date: supplementLog.date, supplementId: supplementLog.supplementId })
+    .from(supplementLog)
+    .where(
+      and(
+        eq(supplementLog.userId, userId),
+        gte(supplementLog.date, start),
+        lte(supplementLog.date, end),
+      ),
+    );
+  const map = new Map<string, Set<string>>();
+  for (const r of rows) {
+    (map.get(r.date) ?? map.set(r.date, new Set()).get(r.date)!).add(r.supplementId);
+  }
+  return map;
+}
+
+/** The EXPLICIT day-type choice for a date, or null to fall through to the schedule. */
 export async function getDayType(
   userId: string,
   date: string,
-): Promise<"rest" | "training" | "heavy"> {
+): Promise<"rest" | "training" | "heavy" | null> {
   const rows = await db
     .select({ dayType: trainingDays.dayType })
     .from(trainingDays)
     .where(and(eq(trainingDays.userId, userId), eq(trainingDays.date, date)));
-  return rows[0]?.dayType ?? "rest";
+  return rows[0]?.dayType ?? null;
 }
 
 /** Marked day types in a date range; absent dates are rest days. */
@@ -186,7 +211,7 @@ export async function getDayTypesInRange(
   userId: string,
   start: string,
   end: string,
-): Promise<Map<string, "training" | "heavy">> {
+): Promise<Map<string, "rest" | "training" | "heavy">> {
   const rows = await db
     .select({ date: trainingDays.date, dayType: trainingDays.dayType })
     .from(trainingDays)

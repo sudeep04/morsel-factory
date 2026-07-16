@@ -7,7 +7,7 @@ import type { MealSlotName } from "@/lib/slots";
 import { ConfirmSheet } from "@/components/add/ConfirmSheet";
 import { AnalyzingLabel } from "@/components/ui/Analyzing";
 
-export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | null }) {
+export function PhotoAnalyzeForm({ initialSlot, date }: { initialSlot?: MealSlotName | null; date?: string | null }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const libraryRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -153,7 +153,7 @@ export function PhotoAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName |
       )}
 
       {items && (
-        <ConfirmSheet items={items} source="photo" initialSlot={initialSlot} onClose={() => setItems(null)} />
+        <ConfirmSheet items={items} source="photo" initialSlot={initialSlot} date={date} onClose={() => setItems(null)} />
       )}
     </div>
   );

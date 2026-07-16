@@ -3,8 +3,9 @@
 import { useRef, useState, useTransition } from "react";
 import type { FrequentFood } from "@/lib/db/queries";
 import { deleteEntries, hideUsual, relogEntry } from "@/lib/actions/entries";
+import { parsePortion, formatPortion, scaleMacro } from "@/lib/portion";
 import type { MealSlotName } from "@/lib/slots";
-import type { AnalyzedItem } from "@/lib/schemas";
+import type { AnalyzedItem, SaveItem } from "@/lib/schemas";
 import { ConfirmSheet } from "@/components/add/ConfirmSheet";
 import { useToast } from "@/components/ui/Toast";
 
@@ -14,9 +15,11 @@ const ACTIONS_W = 144; // revealed swipe-action width
 export function RecentFoods({
   foods,
   initialSlot,
+  date,
 }: {
   foods: FrequentFood[];
   initialSlot?: MealSlotName | null;
+  date?: string | null;
 }) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const [swipedOpen, setSwipedOpen] = useState<number | null>(null);
@@ -57,8 +60,25 @@ export function RecentFoods({
           },
           multiplier,
           initialSlot ?? undefined,
+          date ?? undefined,
         );
-        show(`${food.name} logged ✓`, {
+        show(`${food.name} logged${date ? ` for ${date}` : ""} ✓`, {
+          undo: () => startTransition(() => deleteEntries(ids)),
+        });
+      } catch {
+        show("Couldn't log that — try again");
+      }
+    });
+    setExpanded(null);
+    setSwipedOpen(null);
+  };
+
+  // Log at an exact edited portion — macros arrive pre-scaled from the editor
+  const addCustom = (item: SaveItem) => {
+    startTransition(async () => {
+      try {
+        const { ids } = await relogEntry(item, 1, initialSlot ?? undefined, date ?? undefined);
+        show(`${item.name} · ${item.quantity} logged${date ? ` for ${date}` : ""} ✓`, {
           undo: () => startTransition(() => deleteEntries(ids)),
         });
       } catch {
@@ -104,7 +124,7 @@ export function RecentFoods({
         )}
       </div>
       <p className="mb-3 px-1 text-xs text-ink-faint">
-        Tap + to log · swipe a card left to edit or remove
+        Tap + to log · tap a card to adjust the portion · swipe left to edit or remove
       </p>
       {visible.length === 0 && (
         <div className="card px-6 py-8 text-center">
@@ -191,19 +211,11 @@ export function RecentFoods({
               </button>
             </div>
             {expanded === idx && (
-              <div className="flex gap-2 border-t border-line bg-raised/40 px-4 py-3">
-                {MULTIPLIERS.map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => add(food, m)}
-                    className={`press flex-1 rounded-full border py-2 text-sm font-medium ${
-                      m === 1 ? "border-apricot/40 text-apricot" : "border-line text-ink-dim"
-                    }`}
-                  >
-                    {m === 0.5 ? "½×" : m === 1.5 ? "1½×" : `${m}×`}
-                  </button>
-                ))}
-              </div>
+              <PortionEditor
+                food={food}
+                onQuick={(m) => add(food, m)}
+                onCustom={addCustom}
+              />
             )}
           </SwipeCard>
         ))}
@@ -225,10 +237,124 @@ export function RecentFoods({
           ]}
           source="repeat"
           initialSlot={initialSlot}
+          date={date}
           onClose={() => setEditing(null)}
         />
       )}
     </>
+  );
+}
+
+/**
+ * Expanded row under a usual. Single-number quantities ("200 g") get an
+ * editable portion with live macro preview; the ×-chips fill the input.
+ * Multi-number quantities fall back to instant multiplier logging.
+ */
+function PortionEditor({
+  food,
+  onQuick,
+  onCustom,
+}: {
+  food: FrequentFood;
+  onQuick: (multiplier: number) => void;
+  onCustom: (item: SaveItem) => void;
+}) {
+  const parsed = parsePortion(food.quantity);
+  const [value, setValue] = useState<number | "">(parsed?.value ?? "");
+
+  if (!parsed) {
+    return (
+      <div className="flex gap-2 border-t border-line bg-[color-mix(in_oklab,var(--color-raised)_40%,var(--color-surface))] px-4 py-3">
+        {MULTIPLIERS.map((m) => (
+          <button
+            key={m}
+            onClick={() => onQuick(m)}
+            className={`press flex-1 rounded-full border py-2 text-sm font-medium ${
+              m === 1 ? "border-apricot/40 text-apricot" : "border-line text-ink-dim"
+            }`}
+          >
+            {m === 0.5 ? "½×" : m === 1.5 ? "1½×" : `${m}×`}
+          </button>
+        ))}
+      </div>
+    );
+  }
+
+  const valid = typeof value === "number" && value > 0;
+  const ratio = valid ? value / parsed.value : 1;
+  const preview = {
+    calories: scaleMacro(food.calories, ratio, true),
+    proteinG: scaleMacro(food.proteinG, ratio),
+    carbsG: scaleMacro(food.carbsG, ratio),
+    fatG: scaleMacro(food.fatG, ratio),
+    fiberG: scaleMacro(food.fiberG, ratio),
+  };
+
+  const log = () => {
+    if (!valid) return;
+    onCustom({ name: food.name, quantity: formatPortion(parsed, value), ...preview });
+  };
+
+  return (
+    <div className="border-t border-line bg-[color-mix(in_oklab,var(--color-raised)_40%,var(--color-surface))] px-4 pt-3 pb-3.5">
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center rounded-full border border-line bg-surface focus-within:border-ink-faint">
+          {parsed.prefix.trim() && (
+            <span className="pl-3.5 text-sm text-ink-dim">{parsed.prefix.trim()}</span>
+          )}
+          <input
+            type="number"
+            inputMode="decimal"
+            step="any"
+            min={0}
+            value={value}
+            onChange={(e) => setValue(e.target.value === "" ? "" : Number(e.target.value))}
+            onKeyDown={(e) => e.key === "Enter" && log()}
+            aria-label={`Portion for ${food.name}`}
+            className="tnum w-full min-w-0 bg-transparent py-2.5 pl-3.5 outline-none"
+          />
+          <span className="pr-3.5 text-sm whitespace-nowrap text-ink-dim">
+            {parsed.suffix.trim() || "portion"}
+          </span>
+        </div>
+        <button
+          onClick={log}
+          disabled={!valid}
+          aria-label={`Log ${food.name} at this portion`}
+          className="press shrink-0 rounded-full bg-cream px-5 py-2.5 text-sm font-semibold text-bg disabled:opacity-40"
+        >
+          Log
+        </button>
+      </div>
+      <p className="tnum mt-2.5 px-1 text-[11px] text-ink-faint" aria-live="polite">
+        <span className="text-cream">{preview.calories} kcal</span>
+        {" · "}
+        <span className="text-protein">P {Math.round(preview.proteinG)}</span>
+        {" · "}
+        <span className="text-carbs">C {Math.round(preview.carbsG)}</span>
+        {" · "}
+        <span className="text-fat">F {Math.round(preview.fatG)}</span>
+        {" · "}
+        <span className="text-fiber">Fb {Math.round(preview.fiberG)}</span>
+      </p>
+      <div className="mt-2.5 flex gap-2">
+        {MULTIPLIERS.map((m) => {
+          const target = Math.round(parsed.value * m * 100) / 100;
+          const active = valid && Math.abs(value - target) < 0.005;
+          return (
+            <button
+              key={m}
+              onClick={() => setValue(target)}
+              className={`press flex-1 rounded-full border py-1.5 text-xs font-medium ${
+                active ? "border-apricot bg-apricot/15 text-apricot" : "border-line text-ink-dim"
+              }`}
+            >
+              {m === 0.5 ? "½×" : m === 1.5 ? "1½×" : `${m}×`}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

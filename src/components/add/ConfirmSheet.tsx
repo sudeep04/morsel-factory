@@ -50,11 +50,14 @@ export function ConfirmSheet({
   items,
   source,
   initialSlot,
+  date,
   onClose,
 }: {
   items: AnalyzedItem[];
   source: EntrySource;
   initialSlot?: MealSlotName | null;
+  /** log to this past date instead of today */
+  date?: string | null;
   onClose: () => void;
 }) {
   const [slot, setSlot] = useState<MealSlotName>(initialSlot ?? inferSlotNow());
@@ -128,10 +131,17 @@ export function ConfirmSheet({
           })),
           source,
           slot,
+          date ?? undefined,
         );
-        show(rows.length === 1 ? "Logged ✓" : `Logged ${rows.length} items ✓`);
+        show(
+          date
+            ? `Logged for ${date} ✓`
+            : rows.length === 1
+              ? "Logged ✓"
+              : `Logged ${rows.length} items ✓`,
+        );
         onClose();
-        router.push("/");
+        router.push(date ? `/?d=${date}` : "/");
       } catch {
         show("Couldn't save — check the values");
       }

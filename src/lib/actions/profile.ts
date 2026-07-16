@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { db } from "@/lib/db";
 import { profiles } from "@/lib/db/schema";
 import { requireUserId } from "@/lib/actions/user";
@@ -34,6 +35,23 @@ export async function setTrainingPrefs(prefs: {
   if (typeof prefs.trainingMode === "boolean") set.trainingMode = prefs.trainingMode;
   if (typeof prefs.heavyDayEnabled === "boolean") set.heavyDayEnabled = prefs.heavyDayEnabled;
 
+  await db
+    .insert(profiles)
+    .values({ userId, ...set })
+    .onConflictDoUpdate({ target: profiles.userId, set });
+}
+
+const WeeklyScheduleSchema = z
+  .array(z.enum(["rest", "training", "heavy"]))
+  .length(7)
+  .nullable();
+
+export async function saveWeeklySchedule(
+  schedule: ("rest" | "training" | "heavy")[] | null,
+): Promise<void> {
+  const userId = await requireUserId();
+  const parsed = WeeklyScheduleSchema.parse(schedule);
+  const set = { weeklySchedule: parsed ? parsed.join(",") : null, updatedAt: new Date() };
   await db
     .insert(profiles)
     .values({ userId, ...set })

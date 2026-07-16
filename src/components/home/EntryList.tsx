@@ -60,12 +60,13 @@ export function EntryList({
   entries,
   timezone,
   currentSlot,
-  showAdd = true,
+  addDate,
 }: {
   entries: FoodEntry[];
   timezone: string;
   currentSlot?: MealSlotName;
-  showAdd?: boolean;
+  /** when set, the per-slot + buttons log to this past date */
+  addDate?: string;
 }) {
   const [selected, setSelected] = useState<FoodEntry | null>(null);
 
@@ -153,17 +154,15 @@ export function EntryList({
                     <path d="m6 9.5 6 5.5 6-5.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
-                {showAdd && (
-                  <Link
-                    href={`/add?slot=${slot}`}
-                    aria-label={`Add to ${slotLabels[slot]}`}
-                    className="press ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-apricot"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                    </svg>
-                  </Link>
-                )}
+                <Link
+                  href={`/add?slot=${slot}${addDate ? `&date=${addDate}` : ""}`}
+                  aria-label={`Add to ${slotLabels[slot]}`}
+                  className="press ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-apricot"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                  </svg>
+                </Link>
               </div>
               {isCollapsed ? null : slotEntries.length === 0 ? (
                 <p className="px-5 py-3.5 text-xs text-ink-faint">Nothing yet</p>

@@ -57,6 +57,13 @@
       "when": 1784048392387,
       "tag": "0007_heavy_day_toggle",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1784179633247,
+      "tag": "0008_schedule_supp_order",
+      "breakpoints": true
     }
   ]
 }

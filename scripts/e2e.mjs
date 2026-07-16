@@ -73,13 +73,15 @@ console.log("2d. Browse previous days from Home");
 const todayKcalText = await page.getByText(/of [\d,]+ kcal/).first().textContent();
 await page.getByLabel("Previous day").click();
 await page.waitForURL(/\/\?d=\d{4}-\d{2}-\d{2}/, { timeout: 10000 });
-await page.waitForSelector("text=Meals", { timeout: 10000 });
+// deterministic read: full reload gives the server-rendered past day
+await page.reload({ waitUntil: "networkidle" });
 await page.waitForTimeout(900);
 check("prev-day nav updates URL", page.url().includes("?d="));
+const pastDate = page.url().match(/d=(\d{4}-\d{2}-\d{2})/)[1];
 check("past day hides Today tag", !(await page.getByText("· Today").isVisible().catch(() => false)));
 check(
-  "past day hides slot quick-add",
-  !(await page.getByLabel("Add to Breakfast").isVisible().catch(() => false)),
+  "past day quick-add carries the date (backdating)",
+  ((await page.getByLabel("Add to Breakfast").getAttribute("href")) ?? "").includes(`date=${pastDate}`),
 );
 check(
   "past day hides water tracker",
@@ -90,11 +92,27 @@ check(
   `past day shows its own data (${pastKcalText?.trim()} != ${todayKcalText?.trim()})`,
   pastKcalText !== todayKcalText,
 );
-await page.getByLabel("Next day").click();
-await page.waitForURL(BASE + "/", { timeout: 10000 });
-await page.waitForTimeout(900);
-check("next-day returns to Today", await page.getByText("· Today").isVisible());
-check("slot quick-add back on today", await page.getByLabel("Add to Breakfast").isVisible());
+
+console.log("2e. Backdated logging via past-day quick-add");
+await page.getByLabel("Add to Breakfast").click();
+await page.waitForURL(`**/add?slot=breakfast&date=${pastDate}`, { timeout: 10000 });
+await page.waitForSelector("text=Logging for", { timeout: 10000 });
+check("Add page shows backdate banner", true);
+await page.getByPlaceholder("What did you eat?").fill("1 apple");
+await page.getByLabel("Analyze").click();
+await page.waitForSelector("text=Look right?", { timeout: 45000 });
+await page.getByRole("button", { name: /^Log / }).click();
+await page.waitForURL(`**/?d=${pastDate}`, { timeout: 15000 });
+await page.waitForTimeout(1200);
+check("backdated log returns to that day", page.url().includes(`d=${pastDate}`));
+check("apple appears on the past day", (await page.getByText(/apple/i).count()) >= 1);
+await page.goto(BASE + "/", { waitUntil: "networkidle" });
+await page.waitForTimeout(700);
+check("apple NOT on today", (await page.locator("section.card").getByText(/^1 apple|apple/i).count()) === 0);
+check(
+  "today quick-add has no date param",
+  !((await page.getByLabel("Add to Breakfast").getAttribute("href")) ?? "").includes("date="),
+);
 
 console.log("2c. Portion scaling in edit sheet (both modes)");
 let testedNumeric = false;
@@ -314,6 +332,44 @@ await page.getByLabel("Clear search").click();
 await page.waitForTimeout(300);
 check("clear restores list", (await page.locator("li.card").count()) === allCards);
 
+console.log("5e2. Usuals inline portion editor");
+// find a usual with a single-number quantity (those get the weight editor)
+let editorIdx = -1;
+for (let i = 0; i < Math.min(await page.locator("li.card").count(), 6); i++) {
+  await page.locator("li.card").nth(i).locator("p").first().click();
+  await page.waitForTimeout(300);
+  if (await page.getByRole("spinbutton", { name: /^Portion for / }).isVisible().catch(() => false)) {
+    editorIdx = i;
+    break;
+  }
+  await page.locator("li.card").nth(i).locator("p").first().click(); // collapse fallback panel
+  await page.waitForTimeout(200);
+}
+check("a usual exposes the inline portion editor", editorIdx >= 0);
+if (editorIdx >= 0) {
+  const editorCard = page.locator("li.card").nth(editorIdx);
+  const spin = page.getByRole("spinbutton", { name: /^Portion for / });
+  const baseVal = parseFloat(await spin.inputValue());
+  const baseKcal = parseFloat(await editorCard.locator("span.text-cream").first().textContent());
+  const half = Math.round((baseVal / 2) * 100) / 100;
+  await spin.fill(String(half));
+  await page.waitForTimeout(300);
+  const previewKcal = parseFloat(await editorCard.locator("span.text-cream").last().textContent());
+  check(
+    `editing portion rescales preview (${baseKcal} kcal -> ${previewKcal} kcal at ${half})`,
+    Math.abs(previewKcal - baseKcal / 2) <= 1,
+  );
+  // the matching ×-chip lights up when the value equals a quick multiple
+  const halfChip = editorCard.getByRole("button", { name: "½×", exact: true });
+  check("½× chip reflects the edited value", (await halfChip.getAttribute("class")).includes("border-apricot"));
+  await editorCard.getByRole("button", { name: / at this portion$/ }).click();
+  await page.waitForSelector("text=logged ✓", { timeout: 10000 });
+  const toastText = (await page.getByText(/logged( for .*)? ✓/).first().textContent().catch(() => "")) ?? "";
+  check(`custom portion logged (toast: "${toastText.trim().slice(0, 60)}")`, toastText.includes(`${half}`));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(1000);
+}
+
 console.log("5f. Water manual entry (2.75 L > old 2 L cap)");
 await page.goto(BASE + "/", { waitUntil: "networkidle" });
 await page.waitForTimeout(600);
@@ -377,6 +433,37 @@ check(
   "taken state persists",
   (await page.locator(".card", { hasText: "Supplements" }).first().getByRole("checkbox", { name: suppName }).getAttribute("aria-checked")) === "true",
 );
+
+console.log("5i2. Supplement history grid + reorder");
+// history grid (TestSupp exists and is checked for today from 5i)
+await page.goto(BASE + "/supplements", { waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+const suppRow = page.locator(".card", { hasText: suppName }).first();
+check("history grid shows the supplement", await suppRow.isVisible());
+check("28 day squares", (await suppRow.locator("button[aria-pressed]").count()) === 28);
+const yestSquare = suppRow.locator("button[aria-pressed]").nth(26); // second-to-last = yesterday
+const yestBefore = await yestSquare.getAttribute("aria-pressed");
+await yestSquare.click();
+await page.waitForTimeout(1000);
+check("tapping a past square toggles it", (await yestSquare.getAttribute("aria-pressed")) !== yestBefore);
+await page.reload({ waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+check(
+  "past-day toggle persists",
+  (await page.locator(".card", { hasText: suppName }).first().locator("button[aria-pressed]").nth(26).getAttribute("aria-pressed")) !== yestBefore,
+);
+// reorder in settings (needs >= 2 supplements)
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+const suppRows = page.locator(".card", { hasText: "Supplements" }).first().locator("li");
+if ((await suppRows.count()) >= 2) {
+  const firstName2 = (await suppRows.first().locator("span").first().textContent())?.trim();
+  await suppRows.first().getByLabel(`Move ${firstName2} down`).click();
+  await page.waitForTimeout(2500);
+  const newFirst = (await page.locator(".card", { hasText: "Supplements" }).first().locator("li").first().locator("span").first().textContent())?.trim();
+  check(`reorder moves row (${firstName2} -> ${newFirst})`, newFirst !== firstName2);
+} else {
+  check("reorder skipped (needs 2+ supplements)", true);
+}
 
 console.log("5j. Training-day targets");
 const heroTarget = async () => {
@@ -463,6 +550,29 @@ check(
   restDelta - heavyDelta === 700,
 );
 
+console.log("5j2. Weekly day-type schedule (via yesterday, no explicit override)");
+const yest = new Date(Date.now() - 86400000).toLocaleDateString("en-CA");
+const yestWd = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(new Date(Date.now() - 86400000).getDay() + 6) % 7];
+const yestWeekOffset = (new Date().getDay() + 6) % 7 > 0 ? 0 : -1;
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+await page.getByLabel(`${yestWd} Training`).click();
+await page.waitForTimeout(1500);
+await page.goto(`${BASE}/analytics?w=${yestWeekOffset}&d=${yest}`, { waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+check(
+  `schedule sets ${yestWd} (yesterday) to Training day`,
+  await page.getByText("Training day", { exact: true }).isVisible(),
+);
+await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
+await page.getByLabel(`${yestWd} Rest`).click();
+await page.waitForTimeout(1500);
+await page.goto(`${BASE}/analytics?w=${yestWeekOffset}&d=${yest}`, { waitUntil: "networkidle" });
+await page.waitForTimeout(900);
+check(
+  "schedule back to Rest reflects in analytics",
+  await page.getByText("Rest day", { exact: true }).isVisible(),
+);
+
 // cleanup so reruns start from baseline (today already Rest)
 await page.goto(BASE + "/settings", { waitUntil: "networkidle" });
 await page.getByRole("switch", { name: "Heavy day type" }).click();
@@ -476,7 +586,7 @@ console.log("6. Analytics");
 await page.goto(BASE + "/analytics", { waitUntil: "networkidle" });
 await page.waitForTimeout(900);
 check("calories chart", await page.getByText("Calories", { exact: false }).first().isVisible());
-check("macro rhythm chart", await page.getByText("Macro rhythm").isVisible());
+check("macro rhythm removed", !(await page.getByText("Macro rhythm").isVisible().catch(() => false)));
 check("nutrition balance pies", await page.getByText("Nutrition balance").isVisible());
 check("4-week trend", await page.getByText("4-week avg").isVisible());
 check("week in review", await page.getByText("Week in review").isVisible());
@@ -501,6 +611,19 @@ check(
   "weight card shows 77.5 kg",
   ((await page.locator(".card", { hasText: "Weight" }).first().locator(".font-display").first().textContent()) ?? "").includes("77.5"),
 );
+
+console.log("7a2. Weight graph ranges");
+const weightCard = page.locator(".card", { hasText: "Weight" }).first();
+for (const label of ["1W", "1M", "3M", "All"]) {
+  check(`range chip ${label}`, await weightCard.getByRole("button", { name: label, exact: true }).isVisible());
+}
+await weightCard.getByRole("button", { name: "1W", exact: true }).click();
+await page.waitForTimeout(400);
+const dots1w = await weightCard.locator("svg circle").count();
+await weightCard.getByRole("button", { name: "All", exact: true }).click();
+await page.waitForTimeout(400);
+const dotsAll = await weightCard.locator("svg circle").count();
+check(`range filters data points (1W: ${dots1w} <= All: ${dotsAll})`, dots1w <= dotsAll && dotsAll >= 2);
 
 console.log("7b. Backdated weight entry");
 await page.getByRole("button", { name: "+ Log" }).click();

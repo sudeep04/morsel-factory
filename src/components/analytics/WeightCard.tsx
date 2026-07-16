@@ -1,42 +1,37 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { reliableRefresh } from "@/lib/refresh";
-import { logWeight } from "@/lib/actions/trackers";
-import { Sheet } from "@/components/ui/Sheet";
-import { NumberField } from "@/components/ui/NumberField";
-import { useToast } from "@/components/ui/Toast";
+import { useState } from "react";
+import { WeightLogSheet } from "@/components/analytics/WeightLogSheet";
 
 export interface WeightPoint {
   date: string; // yyyy-mm-dd
   kg: number;
 }
 
+const RANGES = [
+  { key: "1w", label: "1W", days: 7 },
+  { key: "1m", label: "1M", days: 30 },
+  { key: "3m", label: "3M", days: 91 },
+  { key: "all", label: "All", days: Infinity },
+] as const;
+type RangeKey = (typeof RANGES)[number]["key"];
+
 export function WeightCard({ history, currentKg }: { history: WeightPoint[]; currentKg: number | null }) {
   const [open, setOpen] = useState(false);
+  const [range, setRange] = useState<RangeKey>("1m");
+
   const today = new Date().toLocaleDateString("en-CA");
-  const [value, setValue] = useState<number | "">(currentKg ?? "");
-  const [date, setDate] = useState(today);
-  const [pending, startTransition] = useTransition();
-  const { show } = useToast();
-  const router = useRouter();
+  const rangeDef = RANGES.find((r) => r.key === range)!;
+  const cutoff =
+    rangeDef.days === Infinity
+      ? ""
+      : new Date(Date.now() - rangeDef.days * 86400000).toLocaleDateString("en-CA");
+  const visible = history.filter((h) => h.date >= cutoff && h.date <= today);
 
   const latest = history.at(-1)?.kg ?? currentKg;
-  const first = history[0]?.kg;
-  const delta = latest != null && first != null ? Math.round((latest - first) * 10) / 10 : null;
-
-  const save = () =>
-    startTransition(async () => {
-      try {
-        await logWeight(Number(value), date);
-        show(date === today ? "Weight logged" : `Weight logged for ${date}`);
-        setOpen(false);
-        reliableRefresh(router);
-      } catch {
-        show("Couldn't save that weight");
-      }
-    });
+  const first = visible[0]?.kg;
+  const last = visible.at(-1)?.kg;
+  const delta = last != null && first != null ? Math.round((last - first) * 10) / 10 : null;
 
   return (
     <div className="card p-5">
@@ -51,7 +46,7 @@ export function WeightCard({ history, currentKg }: { history: WeightPoint[]; cur
           </p>
         </div>
         <div className="flex items-center gap-3">
-          {delta != null && history.length >= 2 && (
+          {delta != null && visible.length >= 2 && (
             <span
               className={`tnum rounded-full px-3 py-1.5 text-xs font-semibold ${
                 delta > 0 ? "bg-carbs/15 text-carbs" : delta < 0 ? "bg-fat/15 text-fat" : "bg-raised text-ink-dim"
@@ -62,10 +57,7 @@ export function WeightCard({ history, currentKg }: { history: WeightPoint[]; cur
             </span>
           )}
           <button
-            onClick={() => {
-              setDate(today);
-              setOpen(true);
-            }}
+            onClick={() => setOpen(true)}
             className="press rounded-full border border-apricot/40 px-4 py-2 text-sm font-semibold text-apricot"
           >
             + Log
@@ -73,36 +65,32 @@ export function WeightCard({ history, currentKg }: { history: WeightPoint[]; cur
         </div>
       </div>
 
-      {history.length >= 2 && <TrendGraph history={history} />}
-
-      {open && (
-        <Sheet open onClose={() => setOpen(false)} title="Log weight">
-          <div className="flex flex-col gap-4">
-            <NumberField label="Weight" value={value} onChange={setValue} suffix="kg" step={0.1} />
-            <label className="block">
-              <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">Date</span>
-              <input
-                type="date"
-                value={date}
-                max={today}
-                onChange={(e) => e.target.value && setDate(e.target.value)}
-                className="w-full rounded-xl border border-line bg-raised px-3.5 py-3 outline-none focus:border-ink-faint"
-              />
-            </label>
-          </div>
+      <div className="mt-4 flex rounded-full border border-line bg-raised p-0.5">
+        {RANGES.map((r) => (
           <button
-            onClick={save}
-            disabled={pending || value === "" || Number(value) <= 0}
-            className="press mt-5 w-full rounded-full bg-cream py-4 font-semibold text-bg disabled:opacity-50"
+            key={r.key}
+            onClick={() => setRange(r.key)}
+            aria-pressed={range === r.key}
+            className={`press flex-1 rounded-full py-1.5 text-xs font-medium transition-colors ${
+              range === r.key ? "bg-surface text-ink shadow-sm" : "text-ink-faint"
+            }`}
           >
-            {pending ? "Saving…" : "Save weight"}
+            {r.label}
           </button>
-          <p className="mt-3 text-center text-xs text-ink-faint">
-            One entry per day — logging a date again replaces it. Your newest
-            weight feeds the TDEE suggestion.
-          </p>
-        </Sheet>
+        ))}
+      </div>
+
+      {visible.length >= 2 ? (
+        <TrendGraph history={visible} />
+      ) : (
+        <p className="mt-5 pb-1 text-center text-xs text-ink-faint">
+          {history.length < 2
+            ? "Log a couple of weigh-ins to see the trend."
+            : "No entries in this range yet."}
+        </p>
       )}
+
+      {open && <WeightLogSheet initialKg={latest ?? null} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -117,12 +105,12 @@ function TrendGraph({ history }: { history: WeightPoint[] }) {
   const min = Math.min(...kgs);
   const max = Math.max(...kgs);
   const span = Math.max(max - min, 0.5);
-  const x = (i: number) => padL + (i / (history.length - 1)) * (W - padL - padR);
+  const x = (i: number) =>
+    history.length === 1 ? W / 2 : padL + (i / (history.length - 1)) * (W - padL - padR);
   const y = (kg: number) => padY + (1 - (kg - min) / span) * (H - 2 * padY);
   const pts = history.map((h, i) => ({ x: x(i), y: y(h.kg) }));
   const path = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
   const area = `${path} L ${pts.at(-1)!.x.toFixed(1)} ${H} L ${pts[0].x.toFixed(1)} ${H} Z`;
-  const last = pts.at(-1)!;
   const mid = history[Math.floor((history.length - 1) / 2)];
 
   return (
@@ -134,7 +122,6 @@ function TrendGraph({ history }: { history: WeightPoint[] }) {
             <stop offset="100%" stopColor="var(--color-apricot)" stopOpacity="0" />
           </linearGradient>
         </defs>
-        {/* min/max guide lines */}
         {[max, min].map((v) => (
           <g key={v}>
             <line

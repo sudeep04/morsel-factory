@@ -167,7 +167,6 @@ export function AnalyticsClient({
           onStep={goTo}
         />
       )}
-      <MacroRhythm days={days} today={today} selected={selected} onSelect={goTo} />
       <NutritionBalance actual={fuel} goal={fuelTargets} />
       <TrendChart trend={trend} variable={variable} />
     </div>
@@ -500,115 +499,6 @@ function DayDetail({
           </ul>
         )}
       </div>
-    </div>
-  );
-}
-
-/* ---------- macro rhythm: stacked fuel bars per day ---------- */
-
-function MacroRhythm({
-  days,
-  today,
-  selected,
-  onSelect,
-}: {
-  days: ChartDay[];
-  today: string;
-  selected: string | null;
-  onSelect: (date: string) => void;
-}) {
-  const W = 336;
-  const H = 130;
-  const padTop = 10;
-  const padBottom = 20;
-  const chartH = H - padTop - padBottom;
-  const barW = 26;
-  const gap = (W - 7 * barW) / 8;
-
-  const fuelOf = (d: ChartDay) => ({
-    p: d.proteinG * 4,
-    c: d.carbsG * 4,
-    f: d.fatG * 9,
-  });
-  const maxTotal = Math.max(...days.map((d) => { const f = fuelOf(d); return f.p + f.c + f.f; }), 1);
-
-  return (
-    <div className="card p-4">
-      <CardHeader
-        icon={icons.bars}
-        title="Macro rhythm"
-        right={
-          <div className="flex items-center gap-2.5">
-            {MACROS.map((m) => (
-              <span key={m.key} className="flex items-center gap-1 text-[9px] text-ink-faint">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.color }} />
-                {m.label}
-              </span>
-            ))}
-          </div>
-        }
-      />
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full">
-        {days.map((d, i) => {
-          const x = gap + i * (barW + gap);
-          const f = fuelOf(d);
-          const total = f.p + f.c + f.f;
-          const isSel = selected === d.date;
-          const future = d.date > today;
-          let yCursor = padTop + chartH;
-          const segs = (
-            [
-              ["p", "var(--color-protein)"],
-              ["c", "var(--color-carbs)"],
-              ["f", "var(--color-fat)"],
-            ] as const
-          ).map(([key, color]) => {
-            const h = total > 0 ? (f[key] / maxTotal) * chartH : 0;
-            yCursor -= h;
-            return { color, h, y: yCursor };
-          });
-          return (
-            <g key={d.date} onClick={() => !future && onSelect(d.date)} opacity={future ? 0.3 : 1}>
-              <rect
-                x={x - gap / 2}
-                y={0}
-                width={barW + gap}
-                height={H}
-                fill="transparent"
-                style={{ cursor: future ? "default" : "pointer" }}
-              />
-              {total === 0 && !future && (
-                <rect x={x} y={padTop + chartH - 3} width={barW} height={3} rx={1.5} fill="var(--color-raised)" />
-              )}
-              {segs.map(
-                (s, j) =>
-                  s.h > 0 && (
-                    <rect
-                      key={j}
-                      x={x}
-                      y={s.y}
-                      width={barW}
-                      height={Math.max(s.h - 1.5, 1)}
-                      rx={3}
-                      fill={isSel ? s.color : soft(s.color, 48)}
-                      style={{ transition: "fill .2s ease" }}
-                    />
-                  ),
-              )}
-              <text
-                x={x + barW / 2}
-                y={H - 5}
-                textAnchor="middle"
-                fontSize="9"
-                fill={d.date === today ? "var(--color-apricot)" : "var(--color-ink-faint)"}
-                fontWeight={d.date === today ? 700 : 400}
-              >
-                {dayLabel(i)[0]}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
     </div>
   );
 }

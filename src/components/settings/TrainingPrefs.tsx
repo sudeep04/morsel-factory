@@ -3,9 +3,15 @@
 import { useOptimistic, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { reliableRefresh } from "@/lib/refresh";
-import { setTrainingPrefs } from "@/lib/actions/profile";
+import { saveWeeklySchedule, setTrainingPrefs } from "@/lib/actions/profile";
 import { saveDayTargets } from "@/lib/actions/trackers";
-import { DAY_TYPES, dayTypeLabels, type DayTargetSet, type DayType } from "@/lib/nutrition";
+import {
+  DAY_TYPES,
+  WEEKDAY_LABELS,
+  dayTypeLabels,
+  type DayTargetSet,
+  type DayType,
+} from "@/lib/nutrition";
 import { NumberField } from "@/components/ui/NumberField";
 import { useToast } from "@/components/ui/Toast";
 
@@ -21,13 +27,18 @@ export function TrainingPrefs({
   enabled,
   heavyEnabled,
   targets,
+  schedule,
 }: {
   enabled: boolean;
   heavyEnabled: boolean;
   targets: Record<DayType, DayTargetSet>;
+  schedule: DayType[] | null;
 }) {
   const [optimisticOn, setOn] = useOptimistic(enabled);
   const [optimisticHeavy, setHeavy] = useOptimistic(heavyEnabled);
+  const [week, setWeek] = useState<DayType[]>(
+    schedule ?? ["rest", "rest", "rest", "rest", "rest", "rest", "rest"],
+  );
   const [draft, setDraft] = useState<Draft>(() =>
     Object.fromEntries(DAY_TYPES.map((t) => [t, { ...targets[t] }])) as Draft,
   );
@@ -48,6 +59,18 @@ export function TrainingPrefs({
       await setTrainingPrefs({ heavyDayEnabled: !optimisticHeavy });
       reliableRefresh(router);
     });
+
+  const setWeekday = (idx: number, type: DayType) => {
+    const next = week.map((t, i) => (i === idx ? type : t));
+    setWeek(next);
+    startTransition(async () => {
+      try {
+        await saveWeeklySchedule(next);
+      } catch {
+        show("Couldn't save the schedule");
+      }
+    });
+  };
 
   const update = (t: DayType, key: keyof Draft[DayType], v: number | "") =>
     setDraft((d) => ({ ...d, [t]: { ...d[t], [key]: v } }));
@@ -161,9 +184,39 @@ export function TrainingPrefs({
               />
             </button>
           </div>
+          <div className="rounded-xl border border-line bg-raised px-4 py-3.5">
+            <p className="text-sm font-medium">Weekly schedule</p>
+            <p className="mt-0.5 mb-3 text-[10px] text-ink-faint">
+              Preset each weekday — Today picks it up automatically. The
+              selector on Today still overrides any single day.
+            </p>
+            <div className="flex flex-col gap-1.5">
+              {WEEKDAY_LABELS.map((label, idx) => (
+                <div key={label} className="flex items-center gap-2">
+                  <span className="w-9 shrink-0 text-xs font-semibold text-ink-dim">{label}</span>
+                  <div className="flex flex-1 gap-1.5">
+                    {DAY_TYPES.filter((t) => t !== "heavy" || optimisticHeavy).map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => setWeekday(idx, t)}
+                        aria-pressed={week[idx] === t}
+                        aria-label={`${label} ${dayTypeLabels[t]}`}
+                        className={`press flex-1 rounded-full border py-1.5 text-[11px] font-medium ${
+                          week[idx] === t
+                            ? "border-apricot bg-apricot/15 text-apricot"
+                            : "border-line bg-surface text-ink-faint"
+                        }`}
+                      >
+                        {dayTypeLabels[t]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
           <p className="text-xs text-ink-faint">
-            Pick the day type each morning with the selector on Today. Fiber
-            targets follow each day&apos;s calories automatically.
+            Fiber targets follow each day&apos;s calories automatically.
           </p>
           <button
             onClick={save}

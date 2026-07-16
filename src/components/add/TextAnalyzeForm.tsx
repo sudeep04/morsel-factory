@@ -8,7 +8,7 @@ import { AnalyzingLabel, RingSpinner } from "@/components/ui/Analyzing";
 
 const EXAMPLES = ["chicken 200gm", "2 rotis with dal", "masala dosa", "paneer bhurji 150g + 1 chapati"];
 
-export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | null }) {
+export function TextAnalyzeForm({ initialSlot, date }: { initialSlot?: MealSlotName | null; date?: string | null }) {
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +116,7 @@ export function TextAnalyzeForm({ initialSlot }: { initialSlot?: MealSlotName | 
       )}
 
       {items && (
-        <ConfirmSheet items={items} source="text" initialSlot={initialSlot} onClose={() => setItems(null)} />
+        <ConfirmSheet items={items} source="text" initialSlot={initialSlot} date={date} onClose={() => setItems(null)} />
       )}
     </div>
   );

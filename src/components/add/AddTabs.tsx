@@ -13,9 +13,11 @@ type Tab = (typeof TABS)[number];
 export function AddTabs({
   foods,
   initialSlot,
+  date,
 }: {
   foods: FrequentFood[];
   initialSlot: MealSlotName | null;
+  date?: string | null;
 }) {
   const [tab, setTab] = useState<Tab>("Describe");
 
@@ -36,9 +38,9 @@ export function AddTabs({
       </div>
 
       <div className="reveal-2">
-        {tab === "Usuals" && <RecentFoods foods={foods} initialSlot={initialSlot} />}
-        {tab === "Describe" && <TextAnalyzeForm initialSlot={initialSlot} />}
-        {tab === "Photo" && <PhotoAnalyzeForm initialSlot={initialSlot} />}
+        {tab === "Usuals" && <RecentFoods foods={foods} initialSlot={initialSlot} date={date} />}
+        {tab === "Describe" && <TextAnalyzeForm initialSlot={initialSlot} date={date} />}
+        {tab === "Photo" && <PhotoAnalyzeForm initialSlot={initialSlot} date={date} />}
       </div>
     </div>
   );

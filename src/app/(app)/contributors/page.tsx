@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getDayEntries, getDayTargets, getDayType, getProfile } from "@/lib/db/queries";
-import { targetsForDay } from "@/lib/nutrition";
+import { resolveDayType, targetsForDay } from "@/lib/nutrition";
 import { todayIn } from "@/lib/dates";
 import { inferMealSlot } from "@/lib/slots";
 import { Contributors, type ContributorEntry } from "@/components/analytics/Contributors";
@@ -22,7 +22,12 @@ export default async function ContributorsPage() {
     getDayType(userId, today),
     getDayTargets(userId),
   ]);
-  const effectiveDayType = dayType === "heavy" && !profile.heavyDayEnabled ? "training" : dayType;
+  const effectiveDayType = resolveDayType(
+    dayType,
+    profile.weeklySchedule,
+    today,
+    profile.heavyDayEnabled,
+  );
   const targets = targetsForDay(profile, effectiveDayType, customTargets);
 
   const items: ContributorEntry[] = entries.map((e) => ({

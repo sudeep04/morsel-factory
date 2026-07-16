@@ -9,7 +9,7 @@ import {
   getRangeEntries,
   getWeightHistory,
 } from "@/lib/db/queries";
-import { effectiveTargets, targetsForDay, type DayType } from "@/lib/nutrition";
+import { effectiveTargets, resolveDayType, targetsForDay, type DayType } from "@/lib/nutrition";
 import { mondayOf, shortDate, timeIn, todayIn, weekRange } from "@/lib/dates";
 import { AnalyticsClient, type ChartDay, type DayEntry } from "@/components/analytics/AnalyticsClient";
 import { WeightCard } from "@/components/analytics/WeightCard";
@@ -40,17 +40,20 @@ export default async function AnalyticsPage({
       getRangeAggregates(userId, week.start, week.end),
       getRangeEntries(userId, week.start, week.end),
       getRangeAggregates(userId, trendStart, week.end),
-      getWeightHistory(userId),
+      getWeightHistory(userId, 120),
       getDayTypesInRange(userId, trendStart, week.end),
       getDayTargets(userId),
     ]);
 
   // Per-date targets: each day is judged against ITS OWN goal (rest/training/heavy)
   const variableTargets = profile.trainingMode;
-  const typeFor = (date: string): DayType => {
-    const t = dayTypesMap.get(date) ?? "rest";
-    return t === "heavy" && !profile.heavyDayEnabled ? "training" : t;
-  };
+  const typeFor = (date: string): DayType =>
+    resolveDayType(
+      dayTypesMap.get(date) ?? null,
+      profile.weeklySchedule,
+      date,
+      profile.heavyDayEnabled,
+    );
   const targetsFor = (date: string) => targetsForDay(profile, typeFor(date), customTargets);
 
   const byDate = new Map(aggregates.map((a) => [a.date, a]));

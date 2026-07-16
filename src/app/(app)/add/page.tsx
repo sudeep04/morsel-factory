@@ -1,13 +1,14 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getFrequentFoods, getProfile } from "@/lib/db/queries";
+import { todayIn } from "@/lib/dates";
 import { isMealSlot, slotLabels } from "@/lib/slots";
 import { AddTabs } from "@/components/add/AddTabs";
 
 export default async function AddPage({
   searchParams,
 }: {
-  searchParams: Promise<{ slot?: string }>;
+  searchParams: Promise<{ slot?: string; date?: string }>;
 }) {
   const session = await auth();
   const userId = session?.user?.id;
@@ -16,8 +17,18 @@ export default async function AddPage({
   const profile = await getProfile(userId);
   if (!profile) redirect("/settings?onboarding=1");
 
-  const { slot } = await searchParams;
+  const { slot, date } = await searchParams;
   const initialSlot = isMealSlot(slot) ? slot : null;
+  const today = todayIn(profile.timezone);
+  const backdate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date < today ? date : null;
+  const backdateFriendly = backdate
+    ? new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(`${backdate}T00:00:00Z`))
+    : null;
 
   const foods = await getFrequentFoods(userId);
 
@@ -28,8 +39,17 @@ export default async function AddPage({
           {initialSlot ? `Log ${slotLabels[initialSlot]}` : "Log a meal"}
         </p>
         <h1 className="font-display mt-1 text-4xl font-medium tracking-tight">Add</h1>
+        {backdateFriendly && (
+          <p className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-carbs/40 bg-carbs/10 px-3 py-1.5 text-xs font-semibold text-carbs">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <rect x="4" y="6" width="16" height="14" rx="3" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M4 10h16M8.5 4v3.5M15.5 4v3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            Logging for {backdateFriendly}
+          </p>
+        )}
       </header>
-      <AddTabs foods={foods} initialSlot={initialSlot} />
+      <AddTabs foods={foods} initialSlot={initialSlot} date={backdate} />
     </main>
   );
 }

@@ -81,6 +81,38 @@ export const dayTypeLabels: Record<DayType, string> = {
   heavy: "Heavy",
 };
 
+export const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Monday-first weekday index (0-6) for a yyyy-mm-dd date string. */
+export function weekdayIndex(dateStr: string): number {
+  return (new Date(`${dateStr}T00:00:00Z`).getUTCDay() + 6) % 7;
+}
+
+export function parseWeeklySchedule(raw: string | null | undefined): DayType[] | null {
+  if (!raw) return null;
+  const parts = raw.split(",");
+  if (parts.length !== 7) return null;
+  const types = parts.map((p) => p.trim());
+  return types.every((t): t is DayType => (DAY_TYPES as string[]).includes(t))
+    ? (types as DayType[])
+    : null;
+}
+
+/**
+ * Day type for a date: an explicit per-day marker wins, then the weekly
+ * schedule, then rest. Heavy demotes to training when the heavy type is off.
+ */
+export function resolveDayType(
+  explicit: DayType | null,
+  scheduleRaw: string | null | undefined,
+  date: string,
+  heavyEnabled: boolean,
+): DayType {
+  const schedule = parseWeeklySchedule(scheduleRaw);
+  const t = explicit ?? schedule?.[weekdayIndex(date)] ?? "rest";
+  return t === "heavy" && !heavyEnabled ? "training" : t;
+}
+
 export interface DayTargetSet {
   calories: number;
   proteinG: number;

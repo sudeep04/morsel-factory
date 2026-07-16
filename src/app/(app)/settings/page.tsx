@@ -4,7 +4,14 @@ import { db } from "@/lib/db";
 import { eq } from "drizzle-orm";
 import { supplements } from "@/lib/db/schema";
 import { getDayTargets, getProfile } from "@/lib/db/queries";
-import { DAY_TYPES, defaultDayTargets, effectiveTargets, type DayTargetSet, type DayType } from "@/lib/nutrition";
+import {
+  DAY_TYPES,
+  defaultDayTargets,
+  effectiveTargets,
+  parseWeeklySchedule,
+  type DayTargetSet,
+  type DayType,
+} from "@/lib/nutrition";
 import { ProfileForm } from "@/components/settings/ProfileForm";
 import { ThemeToggle } from "@/components/settings/ThemeToggle";
 import { WidgetPrefs } from "@/components/settings/WidgetPrefs";
@@ -24,7 +31,11 @@ export default async function SettingsPage({
   const { onboarding } = await searchParams;
   const supplementList = onboarding
     ? []
-    : await db.select().from(supplements).where(eq(supplements.userId, userId)).orderBy(supplements.createdAt);
+    : await db
+        .select()
+        .from(supplements)
+        .where(eq(supplements.userId, userId))
+        .orderBy(supplements.sortOrder, supplements.createdAt);
   const customDayTargets = onboarding ? {} : await getDayTargets(userId);
   const dayTargetDefaults = defaultDayTargets(effectiveTargets(profile));
   const dayTargetSets = Object.fromEntries(
@@ -79,6 +90,7 @@ export default async function SettingsPage({
               enabled={profile?.trainingMode ?? false}
               heavyEnabled={profile?.heavyDayEnabled ?? false}
               targets={dayTargetSets}
+              schedule={parseWeeklySchedule(profile?.weeklySchedule)}
             />
             <SupplementsManager items={supplementList} />
             <div className="card p-5">

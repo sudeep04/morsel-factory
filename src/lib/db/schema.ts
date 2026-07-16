@@ -100,6 +100,8 @@ export const profiles = pgTable("profiles", {
   trainingMode: boolean("training_mode").notNull().default(false),
   // Heavy is opt-in: off = just Rest + Training
   heavyDayEnabled: boolean("heavy_day_enabled").notNull().default(false),
+  // Weekly day-type preset: 7 comma-separated types, Monday-first (null = none)
+  weeklySchedule: text("weekly_schedule"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
 
@@ -185,6 +187,7 @@ export const supplements = pgTable("supplements", {
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -205,7 +208,8 @@ export const supplementLog = pgTable(
 export const dayTypes = ["rest", "training", "heavy"] as const;
 export type DayType = (typeof dayTypes)[number];
 
-// A row marks a non-rest day; absence of a row = rest day.
+// A row is an EXPLICIT day-type choice (overrides the weekly schedule);
+// absence of a row falls through to the schedule, then rest.
 export const trainingDays = pgTable(
   "training_days",
   {
@@ -213,7 +217,7 @@ export const trainingDays = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     date: date("date").notNull(),
-    dayType: text("day_type", { enum: ["training", "heavy"] })
+    dayType: text("day_type", { enum: ["rest", "training", "heavy"] })
       .notNull()
       .default("training"),
   },

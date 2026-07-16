@@ -12,7 +12,13 @@ import {
   getWaterGlasses,
   getWeightHistory,
 } from "@/lib/db/queries";
-import { DAY_TYPES, defaultDayTargets, effectiveTargets, targetsForDay } from "@/lib/nutrition";
+import {
+  DAY_TYPES,
+  defaultDayTargets,
+  effectiveTargets,
+  resolveDayType,
+  targetsForDay,
+} from "@/lib/nutrition";
 import { friendlyToday, todayIn } from "@/lib/dates";
 import { inferMealSlot } from "@/lib/slots";
 import { IntakeHero } from "@/components/home/CalorieRing";
@@ -22,6 +28,7 @@ import { WaterTracker } from "@/components/home/WaterTracker";
 import { SupplementsCard } from "@/components/home/SupplementsCard";
 import { DayTypeSelector } from "@/components/home/TrainingChip";
 import { DayNav } from "@/components/home/DayNav";
+import { QuickWeightLog } from "@/components/home/QuickWeightLog";
 
 export default async function HomePage({
   searchParams,
@@ -53,11 +60,16 @@ export default async function HomePage({
       getDayType(userId, viewing),
       getDayTargets(userId),
     ]);
-  // With Heavy disabled, a leftover 'heavy' marker counts as a training day
+  // Explicit marker wins, then the weekly schedule, then rest
   const enabledDayTypes = profile.heavyDayEnabled
     ? DAY_TYPES
     : DAY_TYPES.filter((t) => t !== "heavy");
-  const effectiveDayType = dayType === "heavy" && !profile.heavyDayEnabled ? "training" : dayType;
+  const effectiveDayType = resolveDayType(
+    dayType,
+    profile.weeklySchedule,
+    viewing,
+    profile.heavyDayEnabled,
+  );
   const targets = targetsForDay(profile, effectiveDayType, customTargets);
   const dayCalories = (() => {
     const defaults = defaultDayTargets(effectiveTargets(profile));
@@ -145,7 +157,12 @@ export default async function HomePage({
 
       <section className="reveal-2 mt-6">
         <h2 className="font-display mb-3 px-1 text-xl font-medium tracking-tight">Meals</h2>
-        <EntryList entries={entries} timezone={tz} currentSlot={currentSlot} showAdd={isToday} />
+        <EntryList
+          entries={entries}
+          timezone={tz}
+          currentSlot={currentSlot}
+          addDate={isToday ? undefined : viewing}
+        />
       </section>
 
       <section className="reveal-3 mt-6">
@@ -163,8 +180,8 @@ export default async function HomePage({
         {isToday && <SupplementsCard items={supplementList} />}
         {isToday && profile.showWater && <WaterTracker glasses={water} />}
         {isToday && profile.showWeight && latestWeight != null && (
-          <Link href="/analytics" className="card press flex items-center justify-between px-5 py-4">
-            <div className="flex items-center gap-2.5">
+          <div className="card flex items-center justify-between px-5 py-4">
+            <Link href="/analytics" className="press flex min-w-0 flex-1 items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-full bg-raised">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" className="text-apricot" aria-hidden>
                   <rect x="4" y="4" width="16" height="16" rx="4" stroke="currentColor" strokeWidth="1.8" />
@@ -178,11 +195,9 @@ export default async function HomePage({
                   <span className="ml-1 text-xs font-normal text-ink-faint">kg</span>
                 </p>
               </div>
-            </div>
-            <div className="flex items-center gap-2.5">
               {weightDelta != null && weightDelta !== 0 && (
                 <span
-                  className={`tnum rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                  className={`tnum ml-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                     weightDelta > 0 ? "bg-carbs/15 text-carbs" : "bg-fat/15 text-fat"
                   }`}
                 >
@@ -190,11 +205,9 @@ export default async function HomePage({
                   {weightDelta} kg
                 </span>
               )}
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="text-ink-faint" aria-hidden>
-                <path d="m9.5 6 5.5 6-5.5 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </div>
-          </Link>
+            </Link>
+            <QuickWeightLog latestKg={latestWeight} />
+          </div>
         )}
       </section>
 

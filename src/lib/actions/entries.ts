@@ -20,11 +20,15 @@ export async function createEntries(
   items: SaveItem[],
   source: EntrySource,
   mealSlot?: MealSlot,
+  date?: string,
 ): Promise<{ ids: string[] }> {
   const userId = await requireUserId();
   const parsed = z.array(SaveItemSchema).min(1).max(20).parse(items);
   const tz = await userTimezone(userId);
-  const loggedDate = todayIn(tz);
+  const today = todayIn(tz);
+  // Backdated logging: any past date up to a year back; future clamps to today
+  const requested = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
+  const loggedDate = requested > today ? today : requested;
   const slot: MealSlot = isMealSlot(mealSlot) ? mealSlot : inferMealSlot(new Date(), tz);
 
   const inserted = await db
@@ -57,6 +61,7 @@ export async function relogEntry(
   item: SaveItem,
   multiplier = 1,
   mealSlot?: MealSlot,
+  date?: string,
 ): Promise<{ ids: string[] }> {
   const m = z.number().min(0.25).max(5).parse(multiplier);
   const scaled: SaveItem = {
@@ -68,7 +73,7 @@ export async function relogEntry(
     fatG: Math.round(item.fatG * m * 10) / 10,
     fiberG: Math.round(item.fiberG * m * 10) / 10,
   };
-  return createEntries([scaled], "repeat", mealSlot);
+  return createEntries([scaled], "repeat", mealSlot, date);
 }
 
 export async function updateEntry(id: string, fields: SaveItem): Promise<void> {
