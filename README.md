@@ -10,13 +10,17 @@ with (WODs arrive via webhook from the coach's scheduler app).
 
 ## Screens
 
-| Today — food tracking | Add — type or scan a meal | Weeks — analytics | You — settings |
-|---|---|---|---|
-| <img src="docs/screenshots/home.png" width="200" alt="Food tracking home"> | <img src="docs/screenshots/add-food.png" width="200" alt="Add food by text or photo"> | <img src="docs/screenshots/analytics.png" width="200" alt="Weekly analytics"> | <img src="docs/screenshots/settings.png" width="200" alt="Settings"> |
+| Today — food tracking | Add — describe, reuse, or snap a meal | Weeks — analytics |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/home.png" width="270" alt="Food tracking home"> | <img src="docs/screenshots/add-food.png" width="270" alt="Add food by text or photo"> | <img src="docs/screenshots/analytics.png" width="270" alt="Weekly analytics"> |
 
-| Train — WOD + coach's brief | Coach chat — auto-logs your result | Benchmarks & 1RMs |
-|---|---|---|
-| <img src="docs/screenshots/workout-brief.png" width="200" alt="WOD and coach's brief"> | <img src="docs/screenshots/coach-chat.png" width="200" alt="Coach chat that logs scores"> | <img src="docs/screenshots/benchmarks.png" width="200" alt="Benchmarks and 1RMs"> |
+| Train — the day's WOD | Coach's brief — written by Gemini | Coach chat — auto-logs your result |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/wod-card.png" width="270" alt="The day's WOD"> | <img src="docs/screenshots/coach-brief.png" width="270" alt="Gemini coach's brief"> | <img src="docs/screenshots/coach-chat.png" width="270" alt="Coach chat that logs scores"> |
+
+| Benchmarks & 1RMs | Settings |
+|:---:|:---:|
+| <img src="docs/screenshots/benchmarks.png" width="270" alt="Benchmarks and 1RMs"> | <img src="docs/screenshots/settings.png" width="270" alt="Settings"> |
 
 ## Stack
 
