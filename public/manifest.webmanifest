@@ -1,7 +1,7 @@
 {
-  "name": "Morsel — Calorie Tracker",
+  "name": "Morsel — Food & Training",
   "short_name": "Morsel",
-  "description": "A quiet little ledger for everything you eat.",
+  "description": "A quiet little ledger for everything you eat — and every workout you survive.",
   "id": "/",
   "start_url": "/",
   "display": "standalone",

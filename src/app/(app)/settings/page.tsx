@@ -16,6 +16,7 @@ import { ProfileForm } from "@/components/settings/ProfileForm";
 import { ThemeToggle } from "@/components/settings/ThemeToggle";
 import { WidgetPrefs } from "@/components/settings/WidgetPrefs";
 import { TrainingPrefs } from "@/components/settings/TrainingPrefs";
+import { WorkoutPrefs } from "@/components/settings/WorkoutPrefs";
 import { SupplementsManager } from "@/components/settings/SupplementsManager";
 
 export default async function SettingsPage({
@@ -92,6 +93,10 @@ export default async function SettingsPage({
               targets={dayTargetSets}
               schedule={parseWeeklySchedule(profile?.weeklySchedule)}
             />
+            <WorkoutPrefs
+              enabled={profile?.workoutsEnabled ?? false}
+              weightUnit={profile?.weightUnit === "lb" ? "lb" : "kg"}
+            />
             <SupplementsManager items={supplementList} />
             <div className="card p-5">
               <p className="font-medium">Export your data</p>
@@ -143,7 +148,7 @@ export default async function SettingsPage({
             </form>
           </div>
           <p className="mt-6 pb-4 text-center text-xs text-ink-faint">
-            Morsel · macro estimates by Gemini
+            Morsel · estimates &amp; coaching by Gemini
           </p>
         </section>
       )}

@@ -101,3 +101,208 @@ export const DayTargetsInputSchema = z.object({
 });
 export type DayTargetsInput = z.infer<typeof DayTargetsInputSchema>;
 export type ProfileInput = z.infer<typeof ProfileInputSchema>;
+
+// ---------- Workout history import (Gemini structured output) ----------
+
+export const workoutImportJsonSchema = {
+  type: "object",
+  properties: {
+    benchmarks: {
+      type: "array",
+      description: "PRs, 1RMs, benchmark WOD results, and skills.",
+      items: {
+        type: "object",
+        properties: {
+          category: {
+            type: "string",
+            enum: ["lift", "benchmark_wod", "gymnastic", "monostructural"],
+          },
+          name: { type: "string", description: "e.g. 'Back squat', 'Fran'" },
+          valueText: {
+            type: "string",
+            description: "The value as text: '140', '4:55', '25'. Kilograms for loads.",
+          },
+          unit: { type: "string", description: "kg, reps, cal — omit if none" },
+          achievedOn: {
+            type: "string",
+            description: "YYYY-MM-DD; omit when unknown — never guess",
+          },
+          notes: { type: "string" },
+        },
+        required: ["category", "name", "valueText"],
+      },
+    },
+    results: {
+      type: "array",
+      description: "Individual dated workout results from the history.",
+      items: {
+        type: "object",
+        properties: {
+          loggedDate: { type: "string", description: "YYYY-MM-DD; skip results with unknown dates" },
+          resultType: {
+            type: "string",
+            enum: ["time", "reps", "rounds_reps", "load", "other"],
+          },
+          score: { type: "string", description: "'12:34', '10+4', '3RM 140kg'" },
+          rx: { type: "boolean" },
+          workout: { type: "string", description: "Short description of the workout itself" },
+          loads: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                movement: { type: "string" },
+                weight: { type: "number" },
+                // kg only here (the prompt demands conversion); the zod
+                // side stays permissive so a stray lb row saves, not drops.
+                unit: { type: "string", enum: ["kg"] },
+              },
+              required: ["movement", "weight", "unit"],
+            },
+          },
+          rpe: { type: "integer", description: "1-10, omit if unknown" },
+          notes: { type: "string" },
+        },
+        required: ["loggedDate", "resultType", "score"],
+      },
+    },
+  },
+  required: ["benchmarks", "results"],
+} as const;
+
+export const ImportBenchmarkSchema = z.object({
+  category: z.enum(["lift", "benchmark_wod", "gymnastic", "monostructural"]),
+  name: z.string().trim().min(1).max(60),
+  valueText: z.string().trim().min(1).max(30),
+  unit: z.string().trim().max(10).optional(),
+  achievedOn: z.iso.date().optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const ImportResultSchema = z.object({
+  loggedDate: z.iso.date(),
+  resultType: z.enum(["time", "reps", "rounds_reps", "load", "other"]),
+  score: z.string().trim().min(1).max(40),
+  rx: z.boolean().default(false),
+  workout: z.string().trim().max(300).optional(),
+  loads: z
+    .array(
+      z.object({
+        movement: z.string().trim().min(1).max(60),
+        weight: z.number().positive().max(1000),
+        unit: z.enum(["kg", "lb"]),
+      }),
+    )
+    .max(12)
+    .optional(),
+  rpe: z.number().int().min(1).max(10).optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export type ImportBenchmark = z.infer<typeof ImportBenchmarkSchema>;
+export type ImportResult = z.infer<typeof ImportResultSchema>;
+
+export interface WorkoutImport {
+  benchmarks: ImportBenchmark[];
+  results: ImportResult[];
+  dropped: number;
+}
+
+// ---------- Coach chat turn (reply + auto-log extraction) ----------
+
+export const chatTurnJsonSchema = {
+  type: "object",
+  properties: {
+    reply: {
+      type: "string",
+      description: "Your conversational coach reply, markdown. Always present.",
+    },
+    logged: {
+      type: "object",
+      description:
+        "ONLY when the athlete reports a COMPLETED workout result in THIS message (score/rounds/time actually achieved). Omit for questions, plans, or partial chatter.",
+      properties: {
+        resultType: {
+          type: "string",
+          enum: ["time", "reps", "rounds_reps", "load", "other"],
+        },
+        score: { type: "string", description: "'9:31', '4+8', '3RM 50kg'" },
+        rx: { type: "boolean", description: "false when they scaled anything" },
+        loads: {
+          type: "array",
+          description: "Actual weights they used (kg), from the message",
+          items: {
+            type: "object",
+            properties: {
+              movement: { type: "string" },
+              weight: { type: "number" },
+              unit: { type: "string", enum: ["kg"] },
+            },
+            required: ["movement", "weight", "unit"],
+          },
+        },
+        rpe: { type: "integer", description: "1-10, only if stated" },
+        notes: {
+          type: "string",
+          description: "One-line summary of how it went, in the athlete's words",
+        },
+      },
+      required: ["resultType", "score", "rx"],
+    },
+    benchmarkUpdates: {
+      type: "array",
+      description:
+        "New PRs evident in THIS message that beat (or newly establish) a stored benchmark — e.g. they lifted 50 kg and their stored 1RM is 45 kg. Empty array when none. Never invent.",
+      items: {
+        type: "object",
+        properties: {
+          category: {
+            type: "string",
+            enum: ["lift", "benchmark_wod", "gymnastic", "monostructural"],
+          },
+          name: { type: "string", description: "Match the stored benchmark's name when updating it" },
+          valueText: { type: "string" },
+          unit: { type: "string" },
+        },
+        required: ["category", "name", "valueText"],
+      },
+    },
+  },
+  required: ["reply", "benchmarkUpdates"],
+} as const;
+
+export const ChatLoggedSchema = z.object({
+  resultType: z.enum(["time", "reps", "rounds_reps", "load", "other"]),
+  score: z.string().trim().min(1).max(40),
+  rx: z.boolean(),
+  // kg-only in the JSON schema (prompt demands conversion); permissive here
+  // so a stray lb row saves rather than drops — same pattern as import.
+  loads: z
+    .array(
+      z.object({
+        movement: z.string().trim().min(1).max(60),
+        weight: z.number().positive().max(1000),
+        unit: z.enum(["kg", "lb"]),
+      }),
+    )
+    .max(12)
+    .optional(),
+  rpe: z.number().int().min(1).max(10).optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export const ChatBenchmarkUpdateSchema = z.object({
+  category: z.enum(["lift", "benchmark_wod", "gymnastic", "monostructural"]),
+  name: z.string().trim().min(1).max(60),
+  valueText: z.string().trim().min(1).max(30),
+  unit: z.string().trim().max(10).optional(),
+});
+
+export const ChatTurnSchema = z.object({
+  reply: z.string().min(1),
+  logged: ChatLoggedSchema.optional(),
+  benchmarkUpdates: z.array(ChatBenchmarkUpdateSchema).max(10).default([]),
+});
+
+export type ChatLogged = z.infer<typeof ChatLoggedSchema>;
+export type ChatTurn = z.infer<typeof ChatTurnSchema>;

@@ -42,3 +42,6 @@ next-env.d.ts
 .pglite/
 backups/
 .agents/
+
+# agent workflow scratch (progress ledger, review diffs)
+.superpowers/

@@ -31,7 +31,8 @@ export default async function LoginPage({
           Morsel<span className="text-apricot">.</span>
         </h1>
         <p className="reveal-2 mt-4 max-w-60 text-lg leading-snug text-ink-dim">
-          A quiet little ledger for everything you eat.
+          A quiet little ledger for everything you eat — and every workout
+          you survive.
         </p>
       </div>
 
