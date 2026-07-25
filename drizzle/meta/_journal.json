@@ -64,6 +64,27 @@
       "when": 1784179633247,
       "tag": "0008_schedule_supp_order",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1784302418000,
+      "tag": "0009_wod_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1784305059504,
+      "tag": "0010_strategy_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1784343416179,
+      "tag": "0011_score_source",
+      "breakpoints": true
     }
   ]
 }
