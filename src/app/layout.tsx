@@ -16,7 +16,7 @@ const instrument = Instrument_Sans({
 
 export const metadata: Metadata = {
   title: "Morsel",
-  description: "A quiet little ledger for everything you eat.",
+  description: "A quiet little ledger for everything you eat — and every workout you survive.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

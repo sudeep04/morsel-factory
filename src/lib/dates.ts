@@ -3,14 +3,19 @@
  * Entries store a precomputed loggedDate, so aggregates never need tz math.
  */
 
-/** Today's calendar date in the given IANA timezone, as "yyyy-mm-dd". */
-export function todayIn(tz: string): string {
+/** Calendar date of an instant in the given IANA timezone, as "yyyy-mm-dd". */
+export function dateIn(tz: string, at: Date): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).format(new Date());
+  }).format(at);
+}
+
+/** Today's calendar date in the given IANA timezone, as "yyyy-mm-dd". */
+export function todayIn(tz: string): string {
+  return dateIn(tz, new Date());
 }
 
 function toUtcDate(dateStr: string): Date {
@@ -81,6 +86,17 @@ export function friendlyToday(tz: string): string {
     month: "long",
     day: "numeric",
   }).format(new Date());
+}
+
+/** Current hour-of-day (0-23) in the given IANA timezone. */
+export function hourIn(tz: string): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour: "numeric",
+      hourCycle: "h23",
+    }).format(new Date()),
+  );
 }
 
 /** Time of a timestamp in the user's tz: "1:42 PM" */

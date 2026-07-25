@@ -38,6 +38,20 @@ const tabs = [
     ),
   },
   {
+    href: "/workouts",
+    label: "Train",
+    icon: (active: boolean) => (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden>
+        <path
+          d="M7 8.4v7.2M3.8 10v4M17 8.4v7.2M20.2 10v4M7 12h10"
+          stroke="currentColor"
+          strokeWidth={active ? 2.4 : 1.8}
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
     href: "/settings",
     label: "You",
     icon: (active: boolean) => (
@@ -81,7 +95,7 @@ export function BottomTabs() {
       )}
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/85 backdrop-blur-xl pb-safe">
-        <div className="mx-auto grid max-w-md grid-cols-3">
+        <div className="mx-auto grid max-w-md grid-cols-4">
           {tabs.map((tab) => {
             const active = pathname === tab.href;
             return (

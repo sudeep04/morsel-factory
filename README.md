@@ -1,9 +1,22 @@
-# Morsel — Calorie Tracker PWA
+# Morsel — Food & Training PWA
 
-A personal calorie/macro tracker, installable on iPhone straight from Safari
-(no App Store). Log food by typing ("chicken 200gm") or by photo — Gemini
-estimates the macros, you confirm/edit, it's saved. Repeated meals surface as
-one-tap "Usuals". Weekly analytics show your rhythm against TDEE-based targets.
+A personal food and training companion, installable on iPhone straight from
+Safari (no App Store). Log food by typing ("chicken 200gm") or by photo —
+Gemini estimates the macros, you confirm/edit, it's saved. Repeated meals
+surface as one-tap "Usuals". Weekly analytics show your rhythm against
+TDEE-based targets. The Train tab tracks your gym's daily WOD: scores,
+benchmarks/1RMs, and a nightly Gemini-written strategy brief you can chat
+with (WODs arrive via webhook from the coach's scheduler app).
+
+## Screens
+
+| Today — food tracking | Add — type or scan a meal | Weeks — analytics | You — settings |
+|---|---|---|---|
+| <img src="docs/screenshots/home.png" width="200" alt="Food tracking home"> | <img src="docs/screenshots/add-food.png" width="200" alt="Add food by text or photo"> | <img src="docs/screenshots/analytics.png" width="200" alt="Weekly analytics"> | <img src="docs/screenshots/settings.png" width="200" alt="Settings"> |
+
+| Train — WOD + coach's brief | Coach chat — auto-logs your result | Benchmarks & 1RMs |
+|---|---|---|
+| <img src="docs/screenshots/workout-brief.png" width="200" alt="WOD and coach's brief"> | <img src="docs/screenshots/coach-chat.png" width="200" alt="Coach chat that logs scores"> | <img src="docs/screenshots/benchmarks.png" width="200" alt="Benchmarks and 1RMs"> |
 
 ## Stack
 
@@ -42,8 +55,16 @@ See `.env.example`. Summary:
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google OAuth web client. |
 | `ALLOWED_EMAILS` | Comma-separated Google emails allowed to sign in. |
 | `GEMINI_API_KEY` | Google AI Studio key. |
-| `GEMINI_MODEL` | Defaults to `gemini-3.5-flash`. |
+| `GEMINI_MODEL` | Briefs & import parsing. Defaults to `gemini-3.5-flash`. |
+| `GEMINI_CHAT_MODEL` | Coach chat turns (frequent, cheaper). Defaults to `gemini-3-flash-preview`. |
 | `AUTH_DEV_LOGIN` | `true` locally for the dev login button. Never set on Vercel. |
+| `WOD_INGEST_SECRET` | Bearer secret the WOD scheduler app uses to POST `/api/wod/ingest`. `openssl rand -hex 32`; same value in the scheduler's env. |
+| `CRON_SECRET` | Vercel sends it as `Authorization: Bearer …` on cron calls. `openssl rand -hex 24`. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | Web push. `npx web-push generate-vapid-keys`; subject is a `mailto:`. |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Same value as `VAPID_PUBLIC_KEY`. Baked at **build** time — must exist in Vercel before the deploy that ships push. |
+
+Note: this repo gitignores `.env*` including `.env.example`, so the table
+above is the canonical committed reference for required vars.
 
 ## Deploying to Vercel
 
@@ -57,12 +78,23 @@ See `.env.example`. Summary:
      `https://<app>.vercel.app/api/auth/callback/google`
 4. **Env vars** in Vercel (Production + Preview): `AUTH_SECRET`,
    `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `ALLOWED_EMAILS`, `GEMINI_API_KEY`,
-   `GEMINI_MODEL`. Do **not** set `AUTH_DEV_LOGIN`.
+   `GEMINI_MODEL`, `WOD_INGEST_SECRET`, `CRON_SECRET`, `VAPID_PUBLIC_KEY`,
+   `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`.
+   Do **not** set `AUTH_DEV_LOGIN`.
 5. **Migrate the prod DB** (once per schema change), from your machine:
    ```bash
    DATABASE_URL="<neon-connection-string>" npx drizzle-kit migrate
    ```
-6. Deploy. On iPhone: open the app in Safari → Share → **Add to Home Screen**.
+   **Migrate BEFORE deploying a build that adds columns** — the deployed code
+   `SELECT *`s `profiles`, so new code + old schema breaks every page that
+   loads a profile (old code + new columns is safe).
+6. **Compute check**: two routes set `maxDuration = 300` (`/api/cron/strategies`,
+   `/api/workout-import`); on the Hobby plan that requires **Fluid compute**
+   (Project → Settings → Functions). If Fluid is off, either enable it or drop
+   both to 60 (a large history import parse measures ~90s and would be killed).
+7. Deploy. On iPhone: open the app in Safari → Share → **Add to Home Screen**.
+   Then in the installed app: Settings → Workouts → enable notifications
+   (first post-deploy check for web push).
 
 ## Architecture notes
 
