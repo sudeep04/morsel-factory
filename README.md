@@ -8,6 +8,16 @@ TDEE-based targets. The Train tab tracks your gym's daily WOD: scores,
 benchmarks/1RMs, and a nightly Gemini-written strategy brief you can chat
 with (WODs arrive via webhook from the coach's scheduler app).
 
+## Screens
+
+| Today — food tracking | Add — type or scan a meal | Weeks — analytics | You — settings |
+|---|---|---|---|
+| <img src="docs/screenshots/home.png" width="200" alt="Food tracking home"> | <img src="docs/screenshots/add-food.png" width="200" alt="Add food by text or photo"> | <img src="docs/screenshots/analytics.png" width="200" alt="Weekly analytics"> | <img src="docs/screenshots/settings.png" width="200" alt="Settings"> |
+
+| Train — WOD + coach's brief | Coach chat — auto-logs your result | Benchmarks & 1RMs |
+|---|---|---|
+| <img src="docs/screenshots/workout-brief.png" width="200" alt="WOD and coach's brief"> | <img src="docs/screenshots/coach-chat.png" width="200" alt="Coach chat that logs scores"> | <img src="docs/screenshots/benchmarks.png" width="200" alt="Benchmarks and 1RMs"> |
+
 ## Stack
 
 - **Next.js 16** (App Router, Turbopack) + **Tailwind v4**, deployed on **Vercel**
