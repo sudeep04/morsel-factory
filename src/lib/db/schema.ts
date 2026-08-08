@@ -107,6 +107,9 @@ export const profiles = pgTable("profiles", {
   // Workout tracking (Train tab)
   workoutsEnabled: boolean("workouts_enabled").notNull().default(false),
   weightUnit: text("weight_unit").notNull().default("kg"),
+  // Self-reported current state (injuries, constraints, focus) — injected
+  // into every brief/chat so the coach adapts ("doing DU singles only").
+  coachNotes: text("coach_notes"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 });
 

@@ -18,6 +18,7 @@ import { WidgetPrefs } from "@/components/settings/WidgetPrefs";
 import { TrainingPrefs } from "@/components/settings/TrainingPrefs";
 import { WorkoutPrefs } from "@/components/settings/WorkoutPrefs";
 import { SupplementsManager } from "@/components/settings/SupplementsManager";
+import { ExportCard } from "@/components/settings/ExportCard";
 
 export default async function SettingsPage({
   searchParams,
@@ -96,37 +97,10 @@ export default async function SettingsPage({
             <WorkoutPrefs
               enabled={profile?.workoutsEnabled ?? false}
               weightUnit={profile?.weightUnit === "lb" ? "lb" : "kg"}
+              coachNotes={profile?.coachNotes ?? ""}
             />
             <SupplementsManager items={supplementList} />
-            <div className="card p-5">
-              <p className="font-medium">Export your data</p>
-              <p className="mt-0.5 text-xs text-ink-faint">
-                Download everything as CSV — opens in Numbers, Excel, or Sheets.
-              </p>
-              <div className="mt-4 flex gap-2">
-                <a
-                  href="/api/export?type=food"
-                  download
-                  className="press flex-1 rounded-full border border-line py-2.5 text-center text-sm font-medium text-ink-dim"
-                >
-                  Food log
-                </a>
-                <a
-                  href="/api/export?type=weight"
-                  download
-                  className="press flex-1 rounded-full border border-line py-2.5 text-center text-sm font-medium text-ink-dim"
-                >
-                  Weight
-                </a>
-                <a
-                  href="/api/export?type=water"
-                  download
-                  className="press flex-1 rounded-full border border-line py-2.5 text-center text-sm font-medium text-ink-dim"
-                >
-                  Water
-                </a>
-              </div>
-            </div>
+            <ExportCard />
           </div>
           <div className="card mt-8 flex items-center justify-between p-5">
             <div className="min-w-0">

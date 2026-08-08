@@ -3,6 +3,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   benchmarks,
+  profiles,
   strategyChats,
   weightEntries,
   wodScores,
@@ -71,7 +72,7 @@ export async function buildAthleteContext(
   userId: string,
   opts?: { excludeWodId?: string; includePriorChat?: boolean },
 ): Promise<string> {
-  const [benchRows, scoreRows, weightRows] = await Promise.all([
+  const [benchRows, scoreRows, weightRows, profileRows] = await Promise.all([
     db.select().from(benchmarks).where(eq(benchmarks.userId, userId)).orderBy(benchmarks.category, benchmarks.name),
     db
       .select({ score: wodScores, wodBody: wods.body })
@@ -86,6 +87,10 @@ export async function buildAthleteContext(
       .where(eq(weightEntries.userId, userId))
       .orderBy(desc(weightEntries.loggedDate))
       .limit(5),
+    db
+      .select({ coachNotes: profiles.coachNotes })
+      .from(profiles)
+      .where(eq(profiles.userId, userId)),
   ]);
 
   const bench = benchRows.length
@@ -128,7 +133,12 @@ export async function buildAthleteContext(
       ? ""
       : await priorChatContext(userId, opts?.excludeWodId);
 
-  return `=== ATHLETE BENCHMARKS (PRs / 1RMs / skills) ===\n${bench}\n\n=== RECENT LOGGED RESULTS (newest first) ===\n${scores}\n\n=== RECENT BODYWEIGHT ===\n${weights}${priorChat}`;
+  const notes = profileRows[0]?.coachNotes?.trim();
+  const currentState = notes
+    ? `\n\n=== ATHLETE'S CURRENT STATE (self-reported — follow these constraints) ===\n${truncate(notes, 600)}`
+    : "";
+
+  return `=== ATHLETE BENCHMARKS (PRs / 1RMs / skills) ===\n${bench}\n\n=== RECENT LOGGED RESULTS (newest first) ===\n${scores}\n\n=== RECENT BODYWEIGHT ===\n${weights}${currentState}${priorChat}`;
 }
 
 function briefPrompt(wod: Wod, athleteContext: string, athleteName: string): string {
@@ -151,6 +161,7 @@ Close with "## Watch out" (the single biggest risk for THIS athlete). Do NOT inc
 Then END the whole brief with ONE short check-in question to the athlete on its own line — recovery, soreness, or confidence — grounded in their recent results or the previous chat.
 
 Rules: every number grounded in the athlete data (state the % when deriving from a 1RM); kg only; no generic advice; no preamble before the first heading.
+BARBELL loads must be physically loadable: multiples of 5 kg by default, 2.5 kg steps only for heavy sets near max (~85%+) — never numbers like 61, 63 or 67 kg. Dumbbell/kettlebell loads may use their real denominations (22.5 kg DBs are fine).
 
 === THE WORKOUT ===
 ${wod.body}
@@ -186,7 +197,7 @@ export async function strategyChatTurn(
 
   const prompt = `You are ${athleteName}'s CrossFit coach. You wrote the pre-workout brief below for the workout on ${wod.wodDate}. The athlete may ask follow-up questions, request changes (injuries, time caps, equipment, energy) — or REPORT how the workout actually went.
 
-Your reply: concise, specific, grounded in their data. For plan changes, give only the revised piece in markdown. When they report results, respond like a proud coach — name what was strategically smart, celebrate PRs against their stored benchmarks, and end with one short check-in question about recovery or what's next.
+Your reply: concise, specific, grounded in their data. For plan changes, give only the revised piece in markdown. When they report results, respond like a proud coach — name what was strategically smart, celebrate PRs against their stored benchmarks, and end with one short check-in question about recovery or what's next. When suggesting BARBELL loads: multiples of 5 kg by default, 2.5 kg steps only near max — never 61/63/67-style numbers; dumbbell/kettlebell denominations (22.5 kg) are fine.
 
 Also fill the structured fields:
 - "logged": ONLY when this message reports a COMPLETED workout result — capture the ACTUALS they did (score, weights used in kg, RX only if nothing was scaled), not the plan.

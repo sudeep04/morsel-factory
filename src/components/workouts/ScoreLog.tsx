@@ -40,20 +40,25 @@ function wodSnippet(body: string | null): string | null {
   return first.length > 44 ? `${first.slice(0, 44)}…` : first;
 }
 
+type LogTarget = { id: string; wodDate: string; label: string };
+
 export function ScoreLog({
-  todayWod,
+  targets,
   today,
   weightUnit,
   scores,
 }: {
-  // The WOD the athlete actually did (today's), not the upcoming preview.
-  todayWod: { id: string; wodDate: string } | null;
+  // WODs the athlete may be logging against (today's and/or yesterday's) —
+  // never the upcoming preview. Empty = unbound logging only.
+  targets: LogTarget[];
   today: string;
   weightUnit: "kg" | "lb";
   scores: ScoreWithWod[];
 }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ScoreWithWod | null>(null);
+  // Index into targets, or -1 for "not tied to a WOD".
+  const [targetIdx, setTargetIdx] = useState(0);
   const [resultType, setResultType] = useState<WodResultType>("time");
   const [score, setScore] = useState("");
   const [rx, setRx] = useState(false);
@@ -66,6 +71,7 @@ export function ScoreLog({
 
   const openNew = () => {
     setEditing(null);
+    setTargetIdx(targets.length > 0 ? 0 : -1);
     setResultType("time");
     setScore("");
     setRx(false);
@@ -94,9 +100,10 @@ export function ScoreLog({
 
   const save = () =>
     startTransition(async () => {
+      const target = targetIdx >= 0 ? targets[targetIdx] : null;
       const input: ScoreInput = {
-        wodId: editing ? editing.wodId : (todayWod?.id ?? null),
-        loggedDate: editing ? editing.loggedDate : (todayWod?.wodDate ?? today),
+        wodId: editing ? editing.wodId : (target?.id ?? null),
+        loggedDate: editing ? editing.loggedDate : (target?.wodDate ?? today),
         resultType,
         score: score.trim(),
         rx,
@@ -140,7 +147,7 @@ export function ScoreLog({
         onClick={openNew}
         className="press w-full rounded-full border border-apricot/40 py-2.5 text-sm font-semibold text-apricot"
       >
-        {todayWod ? "Log today's score" : "Log a score"}
+        {targets[0]?.label === "Today" ? "Log today's score" : "Log a score"}
       </button>
 
       {scores.length > 0 && (
@@ -196,6 +203,40 @@ export function ScoreLog({
         title={editing ? "Edit score" : "Log score"}
       >
         <div className="flex flex-col gap-4">
+          {!editing && targets.length > 0 && (
+            <div>
+              <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">
+                Which workout?
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {targets.map((t, i) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setTargetIdx(i)}
+                    aria-pressed={targetIdx === i}
+                    className={`press rounded-full border px-3 py-1.5 text-[11px] font-medium ${
+                      targetIdx === i
+                        ? "border-apricot bg-apricot/15 text-apricot"
+                        : "border-line bg-surface text-ink-faint"
+                    }`}
+                  >
+                    {t.label}&apos;s WOD
+                  </button>
+                ))}
+                <button
+                  onClick={() => setTargetIdx(-1)}
+                  aria-pressed={targetIdx === -1}
+                  className={`press rounded-full border px-3 py-1.5 text-[11px] font-medium ${
+                    targetIdx === -1
+                      ? "border-apricot bg-apricot/15 text-apricot"
+                      : "border-line bg-surface text-ink-faint"
+                  }`}
+                >
+                  Not a WOD
+                </button>
+              </div>
+            </div>
+          )}
           <div>
             <span className="mb-1.5 block text-xs tracking-wide text-ink-dim">Result type</span>
             <div className="flex flex-wrap gap-1.5">

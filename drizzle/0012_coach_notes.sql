@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "coach_notes" text;

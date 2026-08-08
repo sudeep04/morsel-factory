@@ -85,6 +85,13 @@
       "when": 1784343416179,
       "tag": "0011_score_source",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1786174721907,
+      "tag": "0012_coach_notes",
+      "breakpoints": true
     }
   ]
 }

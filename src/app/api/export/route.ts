@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { foodEntries, waterLog, weightEntries } from "@/lib/db/schema";
+import { benchmarks, foodEntries, waterLog, weightEntries, wodScores, wods } from "@/lib/db/schema";
 
 function csvCell(v: unknown): string {
   const s = String(v ?? "");
@@ -13,6 +13,19 @@ function toCsv(rows: unknown[][]): string {
   return rows.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
 }
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// First meaningful line of a WOD body, markdown markers stripped — enough
+// context for a row without dumping the whole workout into a cell.
+function wodSnippet(body: string | null): string {
+  if (!body) return "";
+  const line = body
+    .split("\n")
+    .map((l) => l.replace(/[*_~]/g, "").trim())
+    .filter((l) => l.length > 0 && !/^\d{1,2}-[A-Za-z]+-\d{4}\|/.test(l))[0];
+  return line ?? "";
+}
+
 export async function GET(req: Request) {
   const session = await auth();
   const userId = session?.user?.id;
@@ -20,14 +33,34 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const type = new URL(req.url).searchParams.get("type") ?? "food";
+  const params = new URL(req.url).searchParams;
+  const type = params.get("type") ?? "food";
+  const from = params.get("from") || null;
+  const to = params.get("to") || null;
+  // Shape AND semantics: "2026-02-31" passes the regex but rolls over, and
+  // "2026-13-01" parses to an Invalid Date (toISOString would THROW).
+  const validDate = (s: string) => {
+    if (!DATE_RE.test(s)) return false;
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  };
+  if ((from && !validDate(from)) || (to && !validDate(to))) {
+    return NextResponse.json({ error: "Dates must be valid yyyy-mm-dd" }, { status: 400 });
+  }
+
+  // Build the per-type date filter alongside the user scope.
+  const range = (col: Parameters<typeof gte>[0]): SQL[] => [
+    ...(from ? [gte(col, from)] : []),
+    ...(to ? [lte(col, to)] : []),
+  ];
+
   let csv: string;
 
   if (type === "weight") {
     const rows = await db
       .select()
       .from(weightEntries)
-      .where(eq(weightEntries.userId, userId))
+      .where(and(eq(weightEntries.userId, userId), ...range(weightEntries.loggedDate)))
       .orderBy(desc(weightEntries.loggedDate));
     csv = toCsv([
       ["date", "weight_kg"],
@@ -37,7 +70,7 @@ export async function GET(req: Request) {
     const rows = await db
       .select()
       .from(waterLog)
-      .where(eq(waterLog.userId, userId))
+      .where(and(eq(waterLog.userId, userId), ...range(waterLog.date)))
       .orderBy(desc(waterLog.date));
     csv = toCsv([
       ["date", "glasses", "ml"],
@@ -47,7 +80,7 @@ export async function GET(req: Request) {
     const rows = await db
       .select()
       .from(foodEntries)
-      .where(eq(foodEntries.userId, userId))
+      .where(and(eq(foodEntries.userId, userId), ...range(foodEntries.loggedDate)))
       .orderBy(desc(foodEntries.loggedAt));
     csv = toCsv([
       ["date", "time_utc", "meal", "food", "portion", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "source"],
@@ -65,14 +98,54 @@ export async function GET(req: Request) {
         r.source,
       ]),
     ]);
+  } else if (type === "workouts") {
+    const rows = await db
+      .select({ score: wodScores, wodBody: wods.body })
+      .from(wodScores)
+      .leftJoin(wods, eq(wodScores.wodId, wods.id))
+      .where(and(eq(wodScores.userId, userId), ...range(wodScores.loggedDate)))
+      .orderBy(desc(wodScores.loggedDate), desc(wodScores.createdAt));
+    csv = toCsv([
+      ["date", "score", "result_type", "rx", "loads", "rpe", "notes", "source", "workout"],
+      ...rows.map(({ score: s, wodBody }) => [
+        s.loggedDate,
+        s.score,
+        s.resultType,
+        s.rx ? "RX" : "scaled",
+        s.loads ? JSON.stringify(s.loads) : "",
+        s.rpe ?? "",
+        s.notes ?? "",
+        s.source,
+        wodSnippet(wodBody),
+      ]),
+    ]);
+  } else if (type === "benchmarks") {
+    // Small table — the full set is the useful export; range ignored.
+    const rows = await db
+      .select()
+      .from(benchmarks)
+      .where(eq(benchmarks.userId, userId))
+      .orderBy(benchmarks.category, benchmarks.name);
+    csv = toCsv([
+      ["category", "name", "value", "unit", "achieved_on", "notes"],
+      ...rows.map((r) => [
+        r.category,
+        r.name,
+        r.valueText,
+        r.unit ?? "",
+        r.achievedOn ?? "",
+        r.notes ?? "",
+      ]),
+    ]);
   } else {
     return NextResponse.json({ error: "Unknown export type" }, { status: 400 });
   }
 
+  const rangeSuffix = from || to ? `-${from ?? "start"}_${to ?? "now"}` : "";
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="morsel-${type}.csv"`,
+      "Content-Disposition": `attachment; filename="morsel-${type}${rangeSuffix}.csv"`,
     },
   });
 }

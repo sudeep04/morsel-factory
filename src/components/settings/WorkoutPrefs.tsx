@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useOptimistic, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { reliableRefresh } from "@/lib/refresh";
 import { setWorkoutPrefs } from "@/lib/actions/workouts";
@@ -12,14 +12,31 @@ type WeightUnit = (typeof UNITS)[number];
 export function WorkoutPrefs({
   enabled,
   weightUnit,
+  coachNotes,
 }: {
   enabled: boolean;
   weightUnit: WeightUnit;
+  coachNotes: string;
 }) {
   const [optimisticOn, setOn] = useOptimistic(enabled);
   const [optimisticUnit, setUnit] = useOptimistic(weightUnit);
+  const [notes, setNotes] = useState(coachNotes);
+  const [notesSaved, setNotesSaved] = useState(true);
+  // Latest field value — an in-flight save must not mark NEWER edits saved.
+  const notesRef = useRef(coachNotes);
   const [, startTransition] = useTransition();
   const router = useRouter();
+
+  const saveNotes = () => {
+    if (notesSaved) return;
+    const value = notes.trim();
+    startTransition(async () => {
+      await setWorkoutPrefs({ coachNotes: value });
+      if (notesRef.current.trim() === value) setNotesSaved(true);
+      // No refresh: notes render nowhere else on this page, and a Safari
+      // full reload on every blur would be jarring mid-edit.
+    });
+  };
 
   const toggle = () =>
     startTransition(async () => {
@@ -86,6 +103,34 @@ export function WorkoutPrefs({
                 </button>
               ))}
             </div>
+          </div>
+          <div className="mt-4 border-t border-line pt-4">
+            <p className="text-sm font-medium">Current state</p>
+            <p className="mt-0.5 mb-2 text-[10px] text-ink-faint">
+              The coach follows this in every brief — injuries, constraints,
+              focus (&quot;doing DU singles this week&quot;, &quot;left shoulder rehab&quot;)
+            </p>
+            <textarea
+              value={notes}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                notesRef.current = e.target.value;
+                setNotesSaved(false);
+              }}
+              onBlur={saveNotes}
+              rows={3}
+              maxLength={600}
+              placeholder="Nothing to report — all systems go"
+              className="w-full resize-none rounded-xl border border-line bg-raised px-3.5 py-3 text-sm outline-none focus:border-ink-faint"
+            />
+            {!notesSaved && (
+              <button
+                onClick={saveNotes}
+                className="press mt-2 w-full rounded-full border border-apricot/40 py-2 text-xs font-semibold text-apricot"
+              >
+                Save current state
+              </button>
+            )}
           </div>
           {/* Persistent home for the push toggle — the workouts-page copy
               disappears once the nightly cron has auto-briefed. */}

@@ -11,18 +11,21 @@ import { parseBenchmarkValue, parseScore } from "@/lib/workout-score";
 const WorkoutPrefsSchema = z.object({
   workoutsEnabled: z.boolean().optional(),
   weightUnit: z.enum(["kg", "lb"]).optional(),
+  coachNotes: z.string().trim().max(600).optional(),
 });
 
 export async function setWorkoutPrefs(prefs: {
   workoutsEnabled?: boolean;
   weightUnit?: "kg" | "lb";
+  coachNotes?: string;
 }): Promise<void> {
   const userId = await requireUserId();
   const p = WorkoutPrefsSchema.parse(prefs);
 
-  const set: Record<string, boolean | string | Date> = { updatedAt: new Date() };
+  const set: Record<string, boolean | string | Date | null> = { updatedAt: new Date() };
   if (typeof p.workoutsEnabled === "boolean") set.workoutsEnabled = p.workoutsEnabled;
   if (p.weightUnit) set.weightUnit = p.weightUnit;
+  if (p.coachNotes !== undefined) set.coachNotes = p.coachNotes || null;
 
   await db
     .insert(profiles)

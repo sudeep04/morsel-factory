@@ -67,7 +67,7 @@ export function StrategyPanel({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 208)}px`;
   }, [message]);
 
   // Scroll after the DOM actually has the new bubble / thinking card —
@@ -139,6 +139,12 @@ export function StrategyPanel({
                 : undefined,
           },
         ]);
+        if (data.logged || (data.prs && data.prs.length > 0)) {
+          // Re-render the server-driven Recent scores/benchmark surfaces.
+          // Plain refresh (not reliableRefresh): a Safari full reload would
+          // wipe the undo chips; router.refresh keeps client state.
+          router.refresh();
+        }
         threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
       } catch {
         rollback();
@@ -154,8 +160,20 @@ export function StrategyPanel({
   const shownTail = tail.filter(
     (t) => !chat.some((c) => c.role === t.role && c.content === t.content),
   );
+  // router.refresh() (after an auto-log) replaces the tail copy of the reply
+  // with the server row — carry the chips over to it or the undo affordance
+  // vanishes the moment the refresh lands.
+  const chipsByContent = new Map<string, Chips>();
+  for (const t of tail) {
+    if (t.role === "model" && t.chips) chipsByContent.set(t.content, t.chips);
+  }
   const thread: { role: "user" | "model"; content: string; key: string; chips?: Chips }[] = [
-    ...chat.map((c) => ({ role: c.role, content: c.content, key: c.id })),
+    ...chat.map((c) => ({
+      role: c.role,
+      content: c.content,
+      key: c.id,
+      chips: c.role === "model" ? chipsByContent.get(c.content) : undefined,
+    })),
     ...shownTail.map((t) => ({ role: t.role, content: t.content, key: t.id, chips: t.chips })),
   ];
 
@@ -163,33 +181,35 @@ export function StrategyPanel({
   // refresh (a full reload on Safari) would wipe the sibling chips' undo
   // affordances. The server actions already revalidate; lists catch up on
   // the next natural render.
-  const undoLogged = (entryId: string, chip: LoggedChip) =>
+  const undoLogged = (chip: LoggedChip) =>
     startUndo(async () => {
       try {
         await undoChatScore(chip.id, chip.prev);
         setTail((t) =>
           t.map((m) =>
-            m.id === entryId && m.chips ? { ...m, chips: { ...m.chips, logged: null } } : m,
+            m.chips?.logged === chip ? { ...m, chips: { ...m.chips!, logged: null } } : m,
           ),
         );
         show(chip.prev ? `Restored previous score (${chip.prev.score})` : "Score removed");
+        router.refresh();
       } catch {
         show("Couldn't undo");
       }
     });
 
-  const undoPr = (entryId: string, pr: PrChip) =>
+  const undoPr = (pr: PrChip) =>
     startUndo(async () => {
       try {
         await undoBenchmarkUpdate(pr.category, pr.name, pr.prev);
         setTail((t) =>
           t.map((m) =>
-            m.id === entryId && m.chips
-              ? { ...m, chips: { ...m.chips, prs: m.chips.prs.filter((p) => p.name !== pr.name || p.category !== pr.category) } }
+            m.chips?.prs.includes(pr)
+              ? { ...m, chips: { ...m.chips!, prs: m.chips!.prs.filter((p) => p !== pr) } }
               : m,
           ),
         );
         show(pr.prev ? `Restored ${pr.name} to ${pr.prev.valueText}` : "PR removed");
+        router.refresh();
       } catch {
         show("Couldn't undo");
       }
@@ -266,7 +286,7 @@ export function StrategyPanel({
                             </span>
                           </p>
                           <button
-                            onClick={() => undoLogged(m.key, m.chips!.logged!)}
+                            onClick={() => undoLogged(m.chips!.logged!)}
                             disabled={undoing}
                             className="press shrink-0 text-[11px] font-medium text-ink-faint disabled:opacity-50"
                           >
@@ -293,7 +313,7 @@ export function StrategyPanel({
                             </span>
                           </p>
                           <button
-                            onClick={() => undoPr(m.key, pr)}
+                            onClick={() => undoPr(pr)}
                             disabled={undoing}
                             className="press shrink-0 text-[11px] font-medium text-ink-faint disabled:opacity-50"
                           >
@@ -331,16 +351,10 @@ export function StrategyPanel({
             ref={inputRef}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                ask();
-              }
-            }}
             rows={1}
             maxLength={1000}
             placeholder="Ask the coach — tweaks, swaps, doubts…"
-            className="max-h-32 w-full flex-1 resize-none self-center overflow-y-auto bg-transparent py-2 text-sm leading-relaxed outline-none placeholder:text-ink-faint"
+            className="max-h-52 w-full flex-1 resize-none self-center overflow-y-auto bg-transparent py-2 text-sm leading-relaxed outline-none placeholder:text-ink-faint"
           />
           <button
             onClick={ask}

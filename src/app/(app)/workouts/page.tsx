@@ -66,10 +66,19 @@ export default async function WorkoutsPage() {
     getUpcomingWod(today, profile.timezone),
     getRecentScores(userId),
   ]);
-  // The workout the athlete DID is today's — after the evening dispatch the
-  // upcoming card previews tomorrow, which is not what a score belongs to.
-  const todayWod =
-    wod?.wodDate === today ? wod : await getWodByDate(today);
+  // The workout the athlete DID is today's (or yesterday's, if they missed
+  // logging before the next WOD landed) — never the upcoming preview.
+  const yesterday = addDays(today, -1);
+  const [todayWod, yesterdayWod] = await Promise.all([
+    wod?.wodDate === today ? Promise.resolve(wod) : getWodByDate(today),
+    getWodByDate(yesterday),
+  ]);
+  const logTargets = [
+    ...(todayWod ? [{ id: todayWod.id, wodDate: todayWod.wodDate, label: "Today" }] : []),
+    ...(yesterdayWod
+      ? [{ id: yesterdayWod.id, wodDate: yesterdayWod.wodDate, label: "Yesterday" }]
+      : []),
+  ];
   // Prefer the latest READY brief — a failed rewrite (error row on top)
   // must not hide a working one. Error-only means it never generated.
   const [readyStrategy, anyStrategy, chat] = wod
@@ -133,7 +142,7 @@ export default async function WorkoutsPage() {
       )}
 
       <ScoreLog
-        todayWod={todayWod ? { id: todayWod.id, wodDate: todayWod.wodDate } : null}
+        targets={logTargets}
         today={today}
         weightUnit={profile.weightUnit === "lb" ? "lb" : "kg"}
         scores={scores}
