@@ -64,14 +64,20 @@ export function ExportCard() {
         </label>
       </div>
 
-      <div className="mt-3 flex gap-2">
+      <p className="mt-4 mb-1.5 px-1 text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
+        Food
+      </p>
+      <div className="flex gap-2">
         {FOOD_TYPES.map((t) => (
           <a key={t.type} href={url(t.type)} download className={btn}>
             {t.label}
           </a>
         ))}
       </div>
-      <div className="mt-2 flex gap-2">
+      <p className="mt-3 mb-1.5 px-1 text-[10px] font-semibold tracking-[0.18em] text-ink-faint uppercase">
+        Training
+      </p>
+      <div className="flex gap-2">
         {TRAINING_TYPES.map((t) => (
           <a key={t.type} href={url(t.type)} download className={btn}>
             {t.label}
