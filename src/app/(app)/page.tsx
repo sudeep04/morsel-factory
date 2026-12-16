@@ -173,6 +173,7 @@ export default async function HomePage({
             fat: { consumed: totals.fatG, target: targets.fatG },
             fiber: { consumed: totals.fiberG, target: targets.fiberG },
           }}
+          date={isToday ? undefined : viewing}
         />
       </section>
 

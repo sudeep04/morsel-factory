@@ -14,7 +14,14 @@ export interface MacroValues {
   fiber: { consumed: number; target: number };
 }
 
-export function MacroBars({ values }: { values: MacroValues }) {
+export function MacroBars({
+  values,
+  date,
+}: {
+  values: MacroValues;
+  /** The past day being viewed; omitted on today. */
+  date?: string;
+}) {
   return (
     <div className="card">
       <Link
@@ -74,7 +81,8 @@ export function MacroBars({ values }: { values: MacroValues }) {
       </div>
 
       <Link
-        href="/contributors"
+        // Carry the viewed day so contributors match the totals above
+        href={date ? `/contributors?d=${date}` : "/contributors"}
         className="press flex items-center justify-between border-t border-line px-5 py-3.5"
       >
         <span className="text-sm font-medium text-apricot">Top contributors</span>
