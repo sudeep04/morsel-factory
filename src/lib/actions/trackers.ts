@@ -16,7 +16,12 @@ import {
 import { getProfile } from "@/lib/db/queries";
 import { todayIn } from "@/lib/dates";
 import { requireUserId } from "@/lib/actions/user";
-import { DayTargetsInputSchema, type DayTargetsInput } from "@/lib/schemas";
+import {
+  DayTargetsInputSchema,
+  WEIGHT_MAX_KG,
+  WEIGHT_MIN_KG,
+  type DayTargetsInput,
+} from "@/lib/schemas";
 
 // 250ml glasses; 40 glasses = 10L manual-entry ceiling
 export async function setWaterGlasses(count: number): Promise<void> {
@@ -37,7 +42,7 @@ export async function setWaterGlasses(count: number): Promise<void> {
 
 export async function logWeight(weightKg: number, date?: string): Promise<void> {
   const userId = await requireUserId();
-  const w = z.number().min(20).max(400).parse(weightKg);
+  const w = z.number().min(WEIGHT_MIN_KG).max(WEIGHT_MAX_KG).parse(weightKg);
   const profile = await getProfile(userId);
   const tz = profile?.timezone ?? "Asia/Kolkata";
   const today = todayIn(tz);

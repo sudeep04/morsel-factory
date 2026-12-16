@@ -71,9 +71,13 @@ export const SaveItemSchema = z.object({
 });
 export type SaveItem = z.infer<typeof SaveItemSchema>;
 
+/** Plausible body weight in kg; the weight sheet checks it before saving too. */
+export const WEIGHT_MIN_KG = 20;
+export const WEIGHT_MAX_KG = 400;
+
 export const ProfileInputSchema = z.object({
   heightCm: z.number().min(80).max(250).nullable(),
-  weightKg: z.number().min(20).max(400).nullable(),
+  weightKg: z.number().min(WEIGHT_MIN_KG).max(WEIGHT_MAX_KG).nullable(),
   age: z.number().int().min(10).max(110).nullable(),
   sex: z.enum(["male", "female"]).nullable(),
   activityLevel: z.enum(["sedentary", "light", "moderate", "active", "very_active"]),
