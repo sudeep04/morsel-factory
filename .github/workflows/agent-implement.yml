@@ -1,0 +1,255 @@
+name: Agent — Implement A Ticket
+
+# The implementer task of the Morsel software factory, adapted from the
+# course's agent-implement.yml with Jira as the ticket tracker.
+#
+# WHAT TRIGGERS IT
+#   A Jira ticket moving to "Ready for agent". A Jira automation rule sends
+#   GitHub a `repository_dispatch` event of type `jira-implement` with
+#   `client_payload.issue_key`. You can also start it by hand from the Actions
+#   tab ("Run workflow") with a ticket key, which is how the first trial runs.
+#
+# WHAT IT DOES
+#   Moves the ticket to "Agent working", checks the repo out on a fresh branch,
+#   sets the app up with a seeded local database, and hands the ticket to an
+#   agent (.sandcastle/agent-workflows/implement/). The agent builds it,
+#   proves it in the running app and commits. This workflow then re-runs the
+#   checks itself, pushes, opens a DRAFT pull request with the agent's
+#   screenshots, and moves the ticket to "In review" with a link. A failed run
+#   moves the ticket to "Needs a human" instead.
+#
+#   Every run pushes its own branch, `agent/<KEY>-<run id>`, so a retry never
+#   collides with an earlier run. To retry, move the ticket back to
+#   "Ready for agent".
+#
+# WHAT IT NEEDS
+#   secrets.CLAUDE_CODE_OAUTH_TOKEN — the agent's token, from `claude setup-token`.
+#   secrets.FACTORY_PAT — a fine-grained PAT on this repository with Contents
+#     and Pull requests read/write. It pushes the branch, uploads screenshots
+#     and opens the pull request: the built-in GITHUB_TOKEN cannot open one.
+#   secrets.JIRA_EMAIL, secrets.JIRA_API_TOKEN — the Jira account the factory
+#     acts as, and its API token.
+#   vars.JIRA_BASE_URL — the Jira site, e.g. https://example.atlassian.net.
+#
+# WHERE THE TOKENS GO
+#   Each token is set only on the steps that need it. The agent's step gets
+#   the Claude token and nothing else; the checkout keeps no credentials.
+#   That keeps tokens out of the agent's way, but it is not a wall: the agent
+#   runs unsandboxed on the same machine. The real defence is who can reach
+#   it: only people who can move tickets in the Jira project, or run
+#   workflows in this repository, can start a run.
+
+on:
+  repository_dispatch:
+    types: [jira-implement]
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: "Jira ticket key, e.g. MF-1"
+        required: true
+
+permissions:
+  contents: read # the checkout; everything that writes uses FACTORY_PAT
+
+concurrency:
+  group: agent-implement-${{ github.event.client_payload.issue_key || inputs.issue_key }}
+  cancel-in-progress: false
+
+jobs:
+  implement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      ISSUE_KEY: ${{ github.event.client_payload.issue_key || inputs.issue_key }}
+      BRANCH: agent/${{ github.event.client_payload.issue_key || inputs.issue_key }}-${{ github.run_id }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA: node .sandcastle/agent-workflows/shared/jira.mjs
+
+    steps:
+      - name: Check the ticket key
+        # The key arrives from outside, so it is checked before any step uses it.
+        run: |
+          if [[ ! "$ISSUE_KEY" =~ ^MF-[0-9]+$ ]]; then
+            echo "::error::Not a Morsel Factory ticket key: '$ISSUE_KEY'"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Tell Jira the agent has started
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          $JIRA move "$ISSUE_KEY" "Agent working"
+          echo "Implementer started: $RUN_URL" > /tmp/started.md
+          $JIRA comment "$ISSUE_KEY" /tmp/started.md
+
+      - name: Install Claude Code and the browser
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          npx playwright install --with-deps chromium
+
+      - name: Set up and seed the app
+        # A fresh, disposable database on every run, seeded so the agent sees
+        # the app the way a real user does.
+        run: |
+          {
+            echo "AUTH_SECRET=$(openssl rand -hex 32)"
+            echo "AUTH_DEV_LOGIN=true"
+            echo "ALLOWED_EMAILS=demo@example.com"
+          } > .env.local
+          npx drizzle-kit migrate
+          node .sandcastle/agent-workflows/shared/seed-dev-user.mjs
+          node scripts/seed.mjs dev-user-1
+
+      - name: Read the ticket
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          $JIRA read "$ISSUE_KEY" > /tmp/ticket.md
+          cat /tmp/ticket.md
+
+      - name: Open the branch
+        id: branch
+        run: |
+          git config user.name "morsel-factory[bot]"
+          git config user.email "morsel-factory[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          mkdir -p /tmp/evidence
+
+      - name: Build the ticket
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: npx tsx .sandcastle/agent-workflows/implement/implement.ts
+
+      - name: Check the agent's work
+        # The agent says it committed and the checks pass. Check both.
+        env:
+          BASE: ${{ steps.branch.outputs.base }}
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-list --count "$BASE..HEAD")" -eq 0 ]; then
+            echo "::error::The agent finished without committing anything."
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The agent left uncommitted changes."
+            git status --short
+            exit 1
+          fi
+          if git diff --name-only "$BASE..HEAD" | grep -E '^(\.github|\.sandcastle|scripts|drizzle)/'; then
+            echo "::error::The agent changed files it must leave alone (listed above)."
+            exit 1
+          fi
+          git log --oneline "$BASE..HEAD"
+          npx tsc --noEmit
+          npm run build
+          mapfile -t changed < <(git diff --name-only --diff-filter=ACMR "$BASE..HEAD" -- '*.ts' '*.tsx' '*.js' '*.mjs')
+          if [ ${#changed[@]} -gt 0 ]; then npx eslint "${changed[@]}"; fi
+
+      - name: Push
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+
+      - name: Upload the screenshots
+        # Screenshots go to a side branch, `factory-evidence`, so the pull
+        # request can show them without adding images to the code change.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          body=/tmp/pr-body.md
+          [ -s "$body" ] || echo "Built by the implementer workflow." > "$body"
+          shopt -s nullglob
+          pngs=(/tmp/evidence/*.png)
+          [ ${#pngs[@]} -gt 0 ] || exit 0
+          if ! gh api "repos/$GITHUB_REPOSITORY/branches/factory-evidence" > /dev/null 2>&1; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/${{ github.event.repository.default_branch }}" --jq .object.sha)
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/factory-evidence -f sha="$sha" > /dev/null
+          fi
+          for png in "${pngs[@]}"; do
+            name=$(basename "$png")
+            dest="$ISSUE_KEY/$GITHUB_RUN_ID/$name"
+            base64 -w0 "$png" > /tmp/png.b64
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$dest" \
+              -f message="Evidence for $ISSUE_KEY, run $GITHUB_RUN_ID" \
+              -f branch=factory-evidence \
+              -F content=@/tmp/png.b64 > /dev/null
+            url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/factory-evidence/$dest"
+            sed -i "s#/tmp/evidence/$name#$url#g" "$body"
+          done
+
+      - name: Open the draft pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          summary=$(head -1 /tmp/ticket.md | sed "s/^# $ISSUE_KEY: //")
+          {
+            echo ""
+            echo "---"
+            echo ""
+            echo "Jira: ${JIRA_BASE_URL}/browse/${ISSUE_KEY}. Built unattended by [this run](${RUN_URL})."
+            echo "Nobody has read this yet. That is what the draft state is for."
+          } >> /tmp/pr-body.md
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --draft \
+            --base "${{ github.event.repository.default_branch }}" \
+            --head "$BRANCH" \
+            --title "$ISSUE_KEY: $summary" \
+            --body-file /tmp/pr-body.md)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the run's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: implement-${{ env.ISSUE_KEY }}-${{ github.run_id }}
+          path: |
+            /tmp/ticket.md
+            /tmp/pr-body.md
+            /tmp/evidence/
+          if-no-files-found: ignore
+
+      - name: Report back on the ticket
+        if: always()
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JOB_STATUS: ${{ job.status }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: |
+          if [ "$JOB_STATUS" = "success" ] && [ -n "$PR_URL" ]; then
+            printf 'Implementer finished. Draft pull request: %s\nLogs: %s\n' "$PR_URL" "$RUN_URL" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md
+            $JIRA move "$ISSUE_KEY" "In review"
+          else
+            printf 'Implementer run %s. Logs: %s\nMove the ticket back to Ready for agent to retry.\n' "$JOB_STATUS" "$RUN_URL" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md || true
+            $JIRA move "$ISSUE_KEY" "Needs a human" || true
+          fi

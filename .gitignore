@@ -45,3 +45,8 @@ backups/
 
 # agent workflow scratch (progress ledger, review diffs)
 .superpowers/
+
+# software factory scratch (Sandcastle)
+.sandcastle/logs/
+.sandcastle/worktrees/
+.sandcastle/.env
