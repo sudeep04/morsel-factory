@@ -1,0 +1,238 @@
+name: Agent — Review A Pull Request
+
+# Run 4 of 4 in the Morsel software factory (explore → implement → test →
+# review). See agent-explore.yml for the whole chain.
+#
+# WHAT TRIGGERS IT
+#   The tester, when it passes a change: it sends a `repository_dispatch`
+#   event of type `pr-review` with `client_payload.pr_number`. You can also
+#   start it from the Actions tab with a pull request number.
+#
+# WHAT IT DOES
+#   Hands the pull request, the ticket and the tester's report to a reviewer
+#   agent (.sandcastle/agent-workflows/review/) that built none of it. The
+#   reviewer checks the change against CODING_STANDARDS.md and against the
+#   ticket, fixes what it can in commits of its own, and writes a verdict.
+#   This workflow re-runs the checks on those commits, pushes them, and posts
+#   the verdict on the pull request. Then:
+#     both axes PASS → the PR leaves draft and the ticket moves to "In review",
+#                      where a person reads it and decides whether to merge
+#     anything else  → the ticket moves to "Needs a human"; the PR stays a draft
+#   Nothing in the factory merges. That's always a person.
+#
+# WHAT IT NEEDS
+#   The same secrets and variable as agent-implement.yml.
+
+on:
+  repository_dispatch:
+    types: [pr-review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number"
+        required: true
+
+permissions:
+  contents: read # the checkout; everything that writes uses FACTORY_PAT
+
+concurrency:
+  group: agent-review-${{ github.event.client_payload.pr_number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    env:
+      PR_NUMBER: ${{ github.event.client_payload.pr_number || inputs.pr_number }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      PR_URL: https://github.com/${{ github.repository }}/pull/${{ github.event.client_payload.pr_number || inputs.pr_number }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA: node .sandcastle/agent-workflows/shared/jira.mjs
+
+    steps:
+      - name: Look up the pull request
+        # Only the factory's own pull requests: open, from a branch in this
+        # repository named agent/…, with a Jira key in the title.
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Not a pull request number: '$PR_NUMBER'"
+            exit 1
+          fi
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --json state,isCrossRepository,headRefName,headRefOid,title > /tmp/pr.json
+          jq . /tmp/pr.json
+          state=$(jq -r .state /tmp/pr.json)
+          cross=$(jq -r .isCrossRepository /tmp/pr.json)
+          branch=$(jq -r .headRefName /tmp/pr.json)
+          key=$(jq -r .title /tmp/pr.json | grep -oE '^MF-[0-9]+' || true)
+          if [ "$state" != "OPEN" ] || [ "$cross" != "false" ] \
+            || [[ ! "$branch" =~ ^agent/MF-[0-9]+-[0-9]+$ ]] || [ -z "$key" ]; then
+            echo "::error::#$PR_NUMBER is not an open factory pull request."
+            exit 1
+          fi
+          {
+            echo "sha=$(jq -r .headRefOid /tmp/pr.json)"
+            echo "branch=$branch"
+          } >> "$GITHUB_OUTPUT"
+          echo "ISSUE_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Checkout the pull request
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+          fetch-depth: 0 # the reviewer diffs against origin/main
+          persist-credentials: false
+
+      - name: Check the branch left the factory alone
+        # The steps below run the factory's own scripts from this checkout,
+        # with tokens. They are only trusted if the branch didn't change them.
+        run: |
+          if ! git diff --quiet origin/main...HEAD -- .github .sandcastle; then
+            echo "::error::This branch changes .github/ or .sandcastle/. A person has to look at it."
+            exit 1
+          fi
+
+      - name: Set up the app for the agent
+        uses: ./.github/actions/factory-setup
+
+      - name: Collect the ticket, the pull request and the test report
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          $JIRA read "$ISSUE_KEY" > /tmp/ticket.md
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body > /tmp/pr.md
+          # The tester's latest report: the newest comment that starts with
+          # its verdict line.
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json comments \
+            --jq '[.comments[] | select(.body | startswith("## Test verdict:"))] | last | .body // "No test report was found on this pull request."' \
+            > /tmp/test-report.md
+          head -n1 /tmp/test-report.md
+          printf 'Reviewer started on pull request #%s: %s\n' "$PR_NUMBER" "$RUN_URL" > /tmp/started.md
+          $JIRA comment "$ISSUE_KEY" /tmp/started.md
+
+      - name: Open the branch
+        env:
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          git config user.name "morsel-factory[bot]"
+          git config user.email "morsel-factory[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+
+      - name: Review the pull request
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: npx tsx .sandcastle/agent-workflows/shared/run-agent.ts review
+
+      - name: Check the reviewer's work
+        # The reviewer may commit fixes. Check them the way the implementer's
+        # commits were checked, and check the verdict is there.
+        id: verdict
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The reviewer left uncommitted changes."
+            git status --short
+            exit 1
+          fi
+          if git diff --name-only "$HEAD_SHA..HEAD" \
+            | grep -E '^(\.github|\.sandcastle|scripts|drizzle)/|^(AGENTS|CODING_STANDARDS)\.md$'; then
+            echo "::error::The reviewer changed files it must leave alone (listed above)."
+            exit 1
+          fi
+          if ! grep -qE '^## Standards: (PASS|CHANGES REQUESTED)' /tmp/review-verdict.md \
+            || ! grep -qE '^## Spec: (PASS|CHANGES REQUESTED)' /tmp/review-verdict.md; then
+            echo "::error::The verdict is missing or malformed."
+            exit 1
+          fi
+          if grep -q '^## Standards: PASS' /tmp/review-verdict.md \
+            && grep -q '^## Spec: PASS' /tmp/review-verdict.md; then
+            echo "verdict=pass" >> "$GITHUB_OUTPUT"
+          else
+            echo "verdict=changes" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ]; then
+            echo "The reviewer made no commits."
+            exit 0
+          fi
+          echo "fixed=true" >> "$GITHUB_OUTPUT"
+          git log --oneline "$HEAD_SHA..HEAD"
+          npx tsc --noEmit
+          npm run build
+          mapfile -t changed < <(git diff --name-only --diff-filter=ACMR origin/main...HEAD -- '*.ts' '*.tsx' '*.js' '*.mjs')
+          if [ ${#changed[@]} -gt 0 ]; then npx eslint "${changed[@]}"; fi
+
+      - name: Push the reviewer's fixes
+        if: steps.verdict.outputs.fixed == 'true'
+        # Not a force push: if someone pushed to the branch during the run,
+        # this is rejected and the run fails rather than overwrite their work.
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          set -euo pipefail
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push "https://github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${BRANCH}"
+
+      - name: Post the verdict on the pull request
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          .sandcastle/agent-workflows/shared/publish-evidence.sh "$ISSUE_KEY" /tmp/review-verdict.md
+          {
+            echo ""
+            echo "---"
+            echo ""
+            echo "Reviewed by the reviewer agent, which didn't build or test this change — [logs](${RUN_URL})."
+          } >> /tmp/review-verdict.md
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/review-verdict.md
+
+      - name: Keep the run's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-pr${{ env.PR_NUMBER }}-${{ github.run_id }}
+          path: |
+            /tmp/ticket.md
+            /tmp/pr.md
+            /tmp/test-report.md
+            /tmp/review-verdict.md
+            /tmp/evidence/
+          if-no-files-found: ignore
+
+      - name: Hand it to a person
+        if: always() && env.ISSUE_KEY != ''
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JOB_STATUS: ${{ job.status }}
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+        run: |
+          if [ "$JOB_STATUS" = "success" ] && [ "$VERDICT" = "pass" ]; then
+            gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+            printf 'Reviewer passed the change. The pull request is ready for a person to review and merge: %s\n' "$PR_URL" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md
+            $JIRA move "$ISSUE_KEY" "In review"
+          elif [ "$JOB_STATUS" = "success" ]; then
+            printf 'Reviewer requested changes. Its verdict is on the pull request: %s\n' "$PR_URL" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md || true
+            $JIRA move "$ISSUE_KEY" "Needs a human" || true
+          else
+            printf 'Reviewer run %s. Logs: %s\nRe-run it from the Actions tab with pull request %s.\n' \
+              "$JOB_STATUS" "$RUN_URL" "$PR_NUMBER" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md || true
+            $JIRA move "$ISSUE_KEY" "Needs a human" || true
+          fi

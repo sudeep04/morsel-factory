@@ -1,0 +1,186 @@
+name: Agent — Explore A Ticket
+
+# Run 1 of 4 in the Morsel software factory:
+#
+#   explore ──ready──▶ implement ──▶ test ──pass──▶ review ──pass──▶ a person
+#      │                   │           │                │
+#      └─ needs a human,   └───────────┴─ fail ─────────┴──▶ "Needs a human"
+#         or duplicate
+#
+# WHAT TRIGGERS IT
+#   A Jira ticket moving to "Ready for agent". A Jira automation rule sends
+#   GitHub a `repository_dispatch` event of type `jira-explore` with
+#   `client_payload.issue_key`. You can also start it from the Actions tab
+#   ("Run workflow") with a ticket key.
+#
+# WHAT IT DOES
+#   Moves the ticket to "Agent working" and hands it, with the project's other
+#   tickets, to a read-only agent (.sandcastle/agent-workflows/explore/). The
+#   agent reproduces the problem, finds the code, and makes one call:
+#     ready          → its findings go on the ticket and the implementer starts
+#     needs-a-human  → its findings go on the ticket, which moves to "Needs a human"
+#     duplicate      → the ticket is linked to the original and closed
+#   This workflow, not the agent, does all of that: the agent only writes
+#   /tmp/explore/verdict.json and /tmp/explore/findings.md, and the workflow
+#   checks both before acting on them.
+#
+# WHAT IT NEEDS
+#   secrets.CLAUDE_CODE_OAUTH_TOKEN, secrets.FACTORY_PAT, secrets.JIRA_EMAIL,
+#   secrets.JIRA_API_TOKEN and vars.JIRA_BASE_URL, as in agent-implement.yml.
+#   FACTORY_PAT starts the implementer: events sent with the built-in
+#   GITHUB_TOKEN start no workflows.
+
+on:
+  repository_dispatch:
+    types: [jira-explore]
+  workflow_dispatch:
+    inputs:
+      issue_key:
+        description: "Jira ticket key, e.g. MF-2"
+        required: true
+
+permissions:
+  contents: read # the checkout; everything that writes uses FACTORY_PAT
+
+concurrency:
+  group: agent-explore-${{ github.event.client_payload.issue_key || inputs.issue_key }}
+  cancel-in-progress: false
+
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      ISSUE_KEY: ${{ github.event.client_payload.issue_key || inputs.issue_key }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA: node .sandcastle/agent-workflows/shared/jira.mjs
+
+    steps:
+      - name: Check the ticket key
+        # The key arrives from outside, so it is checked before any step uses it.
+        run: |
+          if [[ ! "$ISSUE_KEY" =~ ^MF-[0-9]+$ ]]; then
+            echo "::error::Not a Morsel Factory ticket key: '$ISSUE_KEY'"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Tell Jira the explorer has started
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          $JIRA move "$ISSUE_KEY" "Agent working"
+          echo "Explorer started: $RUN_URL" > /tmp/started.md
+          $JIRA comment "$ISSUE_KEY" /tmp/started.md
+
+      - name: Set up the app for the agent
+        uses: ./.github/actions/factory-setup
+
+      - name: Read the ticket and the other tickets
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          $JIRA read "$ISSUE_KEY" > /tmp/ticket.md
+          $JIRA others "$ISSUE_KEY" > /tmp/other-tickets.md
+          mkdir -p /tmp/explore
+          cat /tmp/ticket.md /tmp/other-tickets.md
+
+      - name: Explore the ticket
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: npx tsx .sandcastle/agent-workflows/shared/run-agent.ts explore
+
+      - name: Check the agent's call
+        # The agent was told it is read-only and what to hand back. Check both.
+        id: verdict
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::error::The explorer changed the repository. It must be read-only."
+            git status --short
+            exit 1
+          fi
+          [ -s /tmp/explore/findings.md ] || { echo "::error::No findings."; exit 1; }
+          verdict=$(jq -er '.verdict' /tmp/explore/verdict.json)
+          reason=$(jq -er '.reason' /tmp/explore/verdict.json)
+          case "$verdict" in
+            ready|needs-a-human) dup="" ;;
+            duplicate)
+              dup=$(jq -er '.duplicate_of' /tmp/explore/verdict.json)
+              if [[ ! "$dup" =~ ^MF-[0-9]+$ ]] || [ "$dup" = "$ISSUE_KEY" ] \
+                || ! grep -q "^## $dup: " /tmp/other-tickets.md; then
+                echo "::error::'$dup' is not another ticket in this project."
+                exit 1
+              fi
+              ;;
+            *) echo "::error::Unknown verdict: '$verdict'"; exit 1 ;;
+          esac
+          echo "Verdict: $verdict ${dup:+(duplicate of $dup)} — $reason"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          echo "duplicate_of=$dup" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the screenshots
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: .sandcastle/agent-workflows/shared/publish-evidence.sh "$ISSUE_KEY" /tmp/explore/findings.md
+
+      - name: Act on the call
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+          DUPLICATE_OF: ${{ steps.verdict.outputs.duplicate_of }}
+        run: |
+          set -euo pipefail
+          printf '\nExplorer run: %s\n' "$RUN_URL" >> /tmp/explore/findings.md
+          $JIRA findings "$ISSUE_KEY" /tmp/explore/findings.md
+          case "$VERDICT" in
+            ready)
+              gh api "repos/$GITHUB_REPOSITORY/dispatches" \
+                -f event_type=jira-implement \
+                -f "client_payload[issue_key]=$ISSUE_KEY" > /dev/null
+              echo "Explorer says ready. The implementer is starting." > /tmp/next.md
+              ;;
+            needs-a-human)
+              $JIRA move "$ISSUE_KEY" "Needs a human"
+              echo "Explorer says a person has to decide this one first. Answer the open questions in a comment, then move it back to Ready for agent." > /tmp/next.md
+              ;;
+            duplicate)
+              $JIRA duplicate "$ISSUE_KEY" "$DUPLICATE_OF"
+              $JIRA move "$ISSUE_KEY" "Closed"
+              echo "Closed as a duplicate of $DUPLICATE_OF." > /tmp/next.md
+              ;;
+          esac
+          $JIRA comment "$ISSUE_KEY" /tmp/next.md
+
+      - name: Keep the run's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: explore-${{ env.ISSUE_KEY }}-${{ github.run_id }}
+          path: |
+            /tmp/ticket.md
+            /tmp/other-tickets.md
+            /tmp/explore/
+            /tmp/evidence/
+          if-no-files-found: ignore
+
+      - name: Report a failed run on the ticket
+        if: failure()
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          printf 'Explorer run failed. Logs: %s\nMove the ticket back to Ready for agent to retry.\n' "$RUN_URL" > /tmp/report.md
+          $JIRA comment "$ISSUE_KEY" /tmp/report.md || true
+          $JIRA move "$ISSUE_KEY" "Needs a human" || true

@@ -1,0 +1,189 @@
+name: Agent — Test A Pull Request
+
+# Run 3 of 4 in the Morsel software factory (explore → implement → test →
+# review). See agent-explore.yml for the whole chain.
+#
+# WHAT TRIGGERS IT
+#   The implementer, when it opens a draft pull request: it sends a
+#   `repository_dispatch` event of type `pr-test` with
+#   `client_payload.pr_number`. You can also start it from the Actions tab
+#   with a pull request number.
+#
+# WHAT IT DOES
+#   Checks the pull request's branch out, sets the app up with a fresh seeded
+#   database, and hands it to a tester agent (.sandcastle/agent-workflows/test/)
+#   that didn't build the change. The tester writes its own test cases from the
+#   ticket, runs them in the app in a real browser, and writes a report with a
+#   PASS or FAIL verdict and screenshots. It changes no code.
+#   This workflow posts the report on the pull request, then:
+#     PASS → starts the reviewer
+#     FAIL → moves the ticket to "Needs a human"; the PR stays a draft
+#
+# WHAT IT NEEDS
+#   The same secrets and variable as agent-implement.yml.
+
+on:
+  repository_dispatch:
+    types: [pr-test]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number"
+        required: true
+
+permissions:
+  contents: read # the checkout; everything that writes uses FACTORY_PAT
+
+concurrency:
+  group: agent-test-${{ github.event.client_payload.pr_number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      PR_NUMBER: ${{ github.event.client_payload.pr_number || inputs.pr_number }}
+      RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA: node .sandcastle/agent-workflows/shared/jira.mjs
+
+    steps:
+      - name: Look up the pull request
+        # Only the factory's own pull requests: open, from a branch in this
+        # repository named agent/…, with a Jira key in the title.
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Not a pull request number: '$PR_NUMBER'"
+            exit 1
+          fi
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --json state,isCrossRepository,headRefName,headRefOid,title > /tmp/pr.json
+          jq . /tmp/pr.json
+          state=$(jq -r .state /tmp/pr.json)
+          cross=$(jq -r .isCrossRepository /tmp/pr.json)
+          branch=$(jq -r .headRefName /tmp/pr.json)
+          key=$(jq -r .title /tmp/pr.json | grep -oE '^MF-[0-9]+' || true)
+          if [ "$state" != "OPEN" ] || [ "$cross" != "false" ] \
+            || [[ ! "$branch" =~ ^agent/MF-[0-9]+-[0-9]+$ ]] || [ -z "$key" ]; then
+            echo "::error::#$PR_NUMBER is not an open factory pull request."
+            exit 1
+          fi
+          {
+            echo "sha=$(jq -r .headRefOid /tmp/pr.json)"
+            echo "branch=$branch"
+            echo "key=$key"
+          } >> "$GITHUB_OUTPUT"
+          echo "ISSUE_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Checkout the pull request
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+          fetch-depth: 0 # the tester diffs against origin/main
+          persist-credentials: false
+
+      - name: Check the branch left the factory alone
+        # The steps below run the factory's own scripts from this checkout,
+        # with tokens. They are only trusted if the branch didn't change them.
+        run: |
+          if ! git diff --quiet origin/main...HEAD -- .github .sandcastle; then
+            echo "::error::This branch changes .github/ or .sandcastle/. A person has to look at it."
+            exit 1
+          fi
+
+      - name: Set up the app for the agent
+        uses: ./.github/actions/factory-setup
+
+      - name: Read the ticket and the pull request
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          $JIRA read "$ISSUE_KEY" > /tmp/ticket.md
+          gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body > /tmp/pr.md
+          printf 'Tester started on pull request #%s: %s\n' "$PR_NUMBER" "$RUN_URL" > /tmp/started.md
+          $JIRA comment "$ISSUE_KEY" /tmp/started.md
+
+      - name: Test the change
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: npx tsx .sandcastle/agent-workflows/shared/run-agent.ts test
+
+      - name: Check the tester's report
+        id: verdict
+        env:
+          HEAD_SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "::error::The tester changed the code. It must only test."
+            git status --short
+            exit 1
+          fi
+          first=$(head -n1 /tmp/test-report.md 2>/dev/null || true)
+          case "$first" in
+            "## Test verdict: PASS") echo "verdict=pass" >> "$GITHUB_OUTPUT" ;;
+            "## Test verdict: FAIL") echo "verdict=fail" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::The report has no verdict line: '$first'"; exit 1 ;;
+          esac
+
+      - name: Post the report on the pull request
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+        run: |
+          set -euo pipefail
+          .sandcastle/agent-workflows/shared/publish-evidence.sh "$ISSUE_KEY" /tmp/test-report.md
+          {
+            echo ""
+            echo "---"
+            echo ""
+            echo "Tested by the tester agent, which didn't build this change — [logs](${RUN_URL})."
+          } >> /tmp/test-report.md
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file /tmp/test-report.md
+
+      - name: Keep the run's files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-pr${{ env.PR_NUMBER }}-${{ github.run_id }}
+          path: |
+            /tmp/ticket.md
+            /tmp/pr.md
+            /tmp/test-report.md
+            /tmp/evidence/
+          if-no-files-found: ignore
+
+      - name: Pass it on, or stop
+        if: always() && env.ISSUE_KEY != ''
+        env:
+          GH_TOKEN: ${{ secrets.FACTORY_PAT }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          JOB_STATUS: ${{ job.status }}
+          VERDICT: ${{ steps.verdict.outputs.verdict }}
+          PR_URL: https://github.com/${{ github.repository }}/pull/${{ env.PR_NUMBER }}
+        run: |
+          if [ "$JOB_STATUS" = "success" ] && [ "$VERDICT" = "pass" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/dispatches" \
+              -f event_type=pr-review \
+              -f "client_payload[pr_number]=$PR_NUMBER" > /dev/null
+            printf 'Tester passed the change: %s\nThe reviewer is starting.\n' "$PR_URL" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md
+          elif [ "$VERDICT" = "fail" ]; then
+            printf 'Tester found problems. Its report is on the pull request: %s\n' "$PR_URL" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md || true
+            $JIRA move "$ISSUE_KEY" "Needs a human" || true
+          else
+            printf 'Tester run %s. Logs: %s\nRe-run it from the Actions tab with pull request %s.\n' \
+              "$JOB_STATUS" "$RUN_URL" "$PR_NUMBER" > /tmp/report.md
+            $JIRA comment "$ISSUE_KEY" /tmp/report.md || true
+            $JIRA move "$ISSUE_KEY" "Needs a human" || true
+          fi

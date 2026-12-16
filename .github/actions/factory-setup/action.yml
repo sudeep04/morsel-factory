@@ -1,0 +1,40 @@
+name: Factory setup
+description: >
+  Everything an agent needs before it starts: Node, the app's dependencies,
+  Claude Code, a headless Chromium, and the app itself with a fresh local
+  database seeded with two weeks of meals for the demo user. Run it after the
+  checkout.
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+
+    - name: Install Claude Code and the browser
+      shell: bash
+      run: |
+        npm install -g @anthropic-ai/claude-code
+        npx playwright install --with-deps chromium
+
+    - name: Set up and seed the app
+      # A fresh, disposable database on every run, seeded so the agent sees
+      # the app the way a real user does.
+      shell: bash
+      run: |
+        {
+          echo "AUTH_SECRET=$(openssl rand -hex 32)"
+          echo "AUTH_DEV_LOGIN=true"
+          echo "ALLOWED_EMAILS=demo@example.com"
+        } > .env.local
+        npx drizzle-kit migrate
+        node .sandcastle/agent-workflows/shared/seed-dev-user.mjs
+        node scripts/seed.mjs dev-user-1
+        mkdir -p /tmp/evidence

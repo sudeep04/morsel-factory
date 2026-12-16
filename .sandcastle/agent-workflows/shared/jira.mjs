@@ -1,22 +1,30 @@
-// The factory's only door into Jira. Workflow steps call it; the agent never
-// does, and never holds the Jira token.
+// The factory's only door into Jira. Workflow steps call it; the agents never
+// do, and never hold the Jira token.
 //
-//   node jira.mjs read <KEY>             prints the ticket as Markdown
-//   node jira.mjs comment <KEY> <file>   posts the file as a comment
-//   node jira.mjs move <KEY> <status>    moves the ticket to that status
+//   node jira.mjs read <KEY>                   the ticket as Markdown
+//   node jira.mjs others <KEY>                 the project's other tickets, for
+//                                              the explorer's duplicate check
+//   node jira.mjs comment <KEY> <file>         posts the file as a status comment
+//   node jira.mjs findings <KEY> <file>        posts the file as the explorer's
+//                                              findings, which later agents read
+//   node jira.mjs move <KEY> <status>          moves the ticket to that status
+//   node jira.mjs duplicate <KEY> <ORIGINAL>   links KEY as a duplicate of ORIGINAL
 //
 // Needs JIRA_BASE_URL (https://<site>.atlassian.net), JIRA_EMAIL and
-// JIRA_API_TOKEN. Uses REST API v2, whose comment bodies are plain text.
+// JIRA_API_TOKEN. Comments go through REST API v2, whose bodies are plain text.
 import { readFileSync } from "node:fs";
 
-// Every comment the factory posts ends with this line. `read` drops those
-// comments, so the agent sees the humans' words and not the factory's
-// status updates.
+// Every status comment the factory posts ends with this line. `read` drops
+// those, so the agents see the humans' words and not the factory's chatter.
 export const STATUS_MARKER = "(posted by the software factory)";
+// The explorer's findings end with this one instead. `read` keeps them: the
+// implementer, tester and reviewer all start from what the explorer found.
+export const FINDINGS_MARKER = "(explore findings from the software factory)";
 
+const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const [command, key, arg] = process.argv.slice(2);
 
-if (!/^[A-Z][A-Z0-9]+-\d+$/.test(key ?? "")) {
+if (!KEY_RE.test(key ?? "")) {
   fail(`Not a Jira ticket key: ${JSON.stringify(key)}`);
 }
 
@@ -38,15 +46,43 @@ if (command === "read") {
   if (comments.length > 0) {
     out += "\n## Comments\n";
     for (const c of comments) {
-      out += `\n### ${c.author?.displayName ?? "unknown"} (${c.created})\n\n${c.body}\n`;
+      const who = String(c.body).includes(FINDINGS_MARKER)
+        ? "The explorer (an agent)"
+        : (c.author?.displayName ?? "unknown");
+      out += `\n### ${who} (${c.created})\n\n${c.body}\n`;
     }
   }
   process.stdout.write(out);
-} else if (command === "comment") {
-  const body = `${readFileSync(arg, "utf8").trim()}\n\n${STATUS_MARKER}`;
+} else if (command === "others") {
+  const project = key.split("-")[0];
+  const jql = `project = ${project} AND key != ${key} ORDER BY key ASC`;
+  const data = await jira(
+    "GET",
+    `/rest/api/3/search/jql?jql=${encodeURIComponent(jql)}` +
+      "&fields=summary,status,description,created&maxResults=50",
+  );
+  const issues = data.issues ?? [];
+  let out = `# The other tickets in ${project}\n`;
+  if (issues.length === 0) out += "\n(none)\n";
+  for (const i of issues) {
+    const text = adfToText(i.fields.description).trim() || "(no description)";
+    out +=
+      `\n## ${i.key}: ${i.fields.summary}\n\n` +
+      `Status: ${i.fields.status?.name}. Created: ${i.fields.created}.\n\n` +
+      `${text.length > 800 ? `${text.slice(0, 800)}…` : text}\n`;
+  }
+  process.stdout.write(out);
+} else if (command === "comment" || command === "findings") {
+  const marker = command === "findings" ? FINDINGS_MARKER : STATUS_MARKER;
+  const body = `${readFileSync(arg, "utf8").trim()}\n\n${marker}`;
   await jira("POST", `/rest/api/2/issue/${key}/comment`, { body });
   console.log(`Commented on ${key}`);
 } else if (command === "move") {
+  const issue = await jira("GET", `/rest/api/2/issue/${key}?fields=status`);
+  if (issue.fields.status?.name?.toLowerCase() === String(arg).toLowerCase()) {
+    console.log(`${key} is already in ${issue.fields.status.name}`);
+    process.exit(0);
+  }
   const { transitions } = await jira(
     "GET",
     `/rest/api/2/issue/${key}/transitions`,
@@ -62,8 +98,31 @@ if (command === "read") {
     transition: { id: match.id },
   });
   console.log(`Moved ${key} to ${match.to.name}`);
+} else if (command === "duplicate") {
+  if (!KEY_RE.test(arg ?? "") || arg === key) {
+    fail(`Not a ticket ${key} can duplicate: ${JSON.stringify(arg)}`);
+  }
+  // Jira's "Duplicate" link: inwardIssue "duplicates" outwardIssue.
+  await jira("POST", "/rest/api/2/issueLink", {
+    type: { name: "Duplicate" },
+    inwardIssue: { key },
+    outwardIssue: { key: arg },
+  });
+  console.log(`Linked ${key} as a duplicate of ${arg}`);
 } else {
   fail(`Unknown command: ${command}`);
+}
+
+// Search results come from API v3, whose descriptions are Atlassian Document
+// Format. Plain text is all the explorer needs.
+function adfToText(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  if (node.type === "text") return node.text ?? "";
+  const inner = (node.content ?? []).map(adfToText).join("");
+  return ["paragraph", "heading", "listItem", "codeBlock"].includes(node.type)
+    ? `${inner}\n`
+    : inner;
 }
 
 async function jira(method, path, body) {
@@ -79,7 +138,9 @@ async function jira(method, path, body) {
   if (!res.ok) {
     fail(`Jira ${method} ${path} failed: ${res.status} ${await res.text()}`);
   }
-  return res.status === 204 ? {} : res.json();
+  // Some writes (transitions, issue links) answer with an empty body.
+  const text = await res.text();
+  return text ? JSON.parse(text) : {};
 }
 
 function required(name) {
