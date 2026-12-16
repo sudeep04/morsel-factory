@@ -21,9 +21,14 @@ export default async function ContributorsPage({
 
   const tz = profile.timezone;
   const today = todayIn(tz);
-  // Opened from a past day on the Today screen via ?d= — same check as there
+  // Opened from a past day on the Today screen via ?d= — same check as there,
+  // plus a round-trip so an impossible day like 2026-02-30 (which the
+  // database rejects) falls back to today instead of crashing the page
   const { d } = await searchParams;
-  const viewing = d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d < today ? d : today;
+  const parsed = d ? Date.parse(`${d}T00:00:00Z`) : NaN;
+  const isRealDay =
+    !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === d;
+  const viewing = d && /^\d{4}-\d{2}-\d{2}$/.test(d) && isRealDay && d < today ? d : today;
   const isToday = viewing === today;
   const dayLabel = isToday
     ? undefined
