@@ -35,9 +35,12 @@ const SLOT_FILTERS: ("all" | MealSlotName)[] = ["all", ...MEAL_SLOTS];
 export function Contributors({
   entries,
   targets,
+  dayLabel,
 }: {
   entries: ContributorEntry[];
   targets: Targets;
+  /** A past day's name, e.g. "Sun, Dec 13"; omitted on today. */
+  dayLabel?: string;
 }) {
   const [slot, setSlot] = useState<"all" | MealSlotName>("all");
   const [macro, setMacro] = useState<MacroKey>("proteinG");
@@ -114,7 +117,9 @@ export function Contributors({
           </span>
           <div>
             <p className="text-xs text-ink-dim">
-              {m.label} {slot === "all" ? "today" : `· ${slotLabels[slot]}`}
+              {m.label}
+              {dayLabel ? ` · ${dayLabel}` : slot === "all" ? " today" : ""}
+              {slot !== "all" && ` · ${slotLabels[slot]}`}
             </p>
             <p className="tnum font-display mt-0.5 text-2xl font-medium">
               {Math.round(total * 10) / 10}
@@ -131,7 +136,15 @@ export function Contributors({
       {ranked.length === 0 ? (
         <div className="reveal-4 card mt-4 px-6 py-10 text-center">
           <p className="text-sm text-ink-faint">
-            Nothing with {m.label.toLowerCase()} logged {slot === "all" ? "today" : `for ${slotLabels[slot].toLowerCase()}`} yet.
+            Nothing with {m.label.toLowerCase()} logged{" "}
+            {[
+              slot !== "all" && `for ${slotLabels[slot].toLowerCase()}`,
+              dayLabel ? `on ${dayLabel}` : slot === "all" && "today",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            {/* "yet" only makes sense while the day is still going */}
+            {dayLabel ? "." : " yet."}
           </p>
         </div>
       ) : (
