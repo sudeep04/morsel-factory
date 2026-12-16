@@ -47,6 +47,15 @@ export async function GET(req: Request) {
   if ((from && !validDate(from)) || (to && !validDate(to))) {
     return NextResponse.json({ error: "Dates must be valid yyyy-mm-dd" }, { status: 400 });
   }
+  // A reversed range matches nothing and would download a header-only CSV
+  // that looks like lost data — reject it instead. yyyy-mm-dd compares
+  // correctly as a string.
+  if (from && to && from > to) {
+    return NextResponse.json(
+      { error: "The From date is after the To date" },
+      { status: 400 },
+    );
+  }
 
   // Build the per-type date filter alongside the user scope.
   const range = (col: Parameters<typeof gte>[0]): SQL[] => [
